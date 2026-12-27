@@ -6,7 +6,6 @@ import type { Point } from "./outline";
 
 const PART_GAP_MM = 3.0;
 const SHEET_MARGIN_MM = 3.0;
-export const BED_LIMIT_MM = 120.0;
 
 const STROKE_GLYPHS: Record<string, number[][][]> = {
   '0': [[[0.15,0],[0.85,0],[0.85,1],[0.15,1],[0.15,0]]],
@@ -19,6 +18,14 @@ const STROKE_GLYPHS: Record<string, number[][][]> = {
   '7': [[[0.15,0],[0.85,0],[0.35,1]]],
   '8': [[[0.15,0],[0.85,0],[0.85,1],[0.15,1],[0.15,0]], [[0.15,0.5],[0.85,0.5]]],
   '9': [[[0.85,0.5],[0.15,0.5],[0.15,0],[0.85,0],[0.85,1],[0.2,1]]],
+  'A': [[[0.1,1],[0.5,0],[0.9,1]], [[0.26,0.6],[0.74,0.6]]],
+  'B': [[[0.15,0],[0.6,0],[0.8,0.25],[0.6,0.48],[0.85,0.74],[0.6,1],[0.15,1],[0.15,0]], [[0.15,0.48],[0.6,0.48]]],
+  'C': [[[0.85,0.2],[0.6,0],[0.35,0],[0.15,0.25],[0.15,0.75],[0.35,1],[0.6,1],[0.85,0.8]]],
+  'D': [[[0.15,0],[0.5,0],[0.85,0.35],[0.85,0.65],[0.5,1],[0.15,1],[0.15,0]]],
+  'E': [[[0.85,0],[0.15,0],[0.15,1],[0.85,1]], [[0.15,0.5],[0.7,0.5]]],
+  'F': [[[0.85,0],[0.15,0],[0.15,1]], [[0.15,0.5],[0.7,0.5]]],
+  'G': [[[0.85,0.2],[0.6,0],[0.35,0],[0.15,0.25],[0.15,0.75],[0.35,1],[0.85,1],[0.85,0.55],[0.5,0.55]]],
+  'H': [[[0.15,0],[0.15,1]], [[0.85,0],[0.85,1]], [[0.15,0.5],[0.85,0.5]]],
   'L': [[[0.2,0],[0.2,1],[0.85,1]]],
   '↓': [[[0.5,0],[0.5,1]], [[0.15,0.62],[0.5,1],[0.85,0.62]]]
 };
@@ -28,7 +35,6 @@ export interface Sheet {
   layers: string;
   width: number;
   height: number;
-  oversizedParts: Part[];
 }
 
 interface PlacedPart {
@@ -50,7 +56,7 @@ export function squarestLayout(parts: Part[]): Layout {
   const longestSide = (layout: Layout) => Math.max(layout.width, layout.height);
 
   let best = placeParts(tallestFirst, widest);
-  for (let maxWidth = widest + 2; maxWidth <= allInOneRow; maxWidth += 2) {
+  for (let maxWidth = widest + 2; maxWidth <= Math.min(allInOneRow, longestSide(best)); maxWidth += 2) {
     const layout = placeParts(tallestFirst, maxWidth);
     if (longestSide(layout) < longestSide(best)) best = layout;
   }
@@ -90,13 +96,14 @@ export function buildSheet(parts: Part[]): Sheet {
   const outerCutPaths: string[] = [];
 
   for (const { part, ox, oy } of placed) {
-    const polygonPath = (poly: Point[]) =>
-      `    <path d="M${poly.map((p) => `${(ox + p.x).toFixed(3)},${(oy + p.y).toFixed(3)}`).join(" L")} Z" />`;
+    const line = (points: Point[]) =>
+      `M${points.map((p) => `${(ox + p.x).toFixed(3)},${(oy + p.y).toFixed(3)}`).join(" L")}`;
+    const polygonPath = (poly: Point[]) => `    <path d="${line(poly)} Z" />`;
 
     for (const label of part.labels) {
       engravePaths.push(...labelPaths(label, ox + label.x, oy + label.y).map((d) => `    <path d="${d}" />`));
     }
-    engravePaths.push(...part.guides.map(polygonPath));
+    engravePaths.push(...part.guides.map((guide) => `    <path d="${line(guide)}" />`));
     innerCutPaths.push(...part.slots.map(polygonPath));
     for (const c of part.holes) {
       innerCutPaths.push(
@@ -130,7 +137,6 @@ export function buildSheet(parts: Part[]): Sheet {
     layers,
     width: sheetWidth,
     height: sheetHeight,
-    oversizedParts: parts.filter((p) => p.width > BED_LIMIT_MM || p.height > BED_LIMIT_MM),
   };
 }
 

@@ -7,11 +7,13 @@ import { generateBoxParts, type Part } from "../src/boxParts";
 import { computeBoxFootprint, hasReflexVertex, MIN_WALL_MM, type Point, pointInPolygon, polygonArea, wallTrims } from "../src/outline";
 import { defaultSettings, projectFromJson, projectToJson } from "../src/project";
 import { rulerSteps, sheetWithRulers } from "../src/rulers";
-import { BED_LIMIT_MM, buildSheet, squarestLayout } from "../src/svg";
+import { fitsBed, splitParts } from "../src/split";
+import { buildSheet, squarestLayout } from "../src/svg";
 
 const file = readFileSync(resolve(__dirname, "../public/chicken.stl"));
 const stl = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
 const options = defaultSettings();
+const bed = { width: options.bedWidth, height: options.bedHeight };
 
 function chicken(xDegrees = 0, yDegrees = 0, scale = 1): ArrayLike<number> {
   const geometry = new STLLoader().parse(stl);
@@ -229,8 +231,9 @@ describe("box parts", () => {
     const dy = top.labels[0].y - bottom.labels[0].y;
     expect(top.guides).toHaveLength(1);
     top.guides[0].forEach((p, i) => {
-      expect(p.x).toBeCloseTo(bottom.outline[i].x + dx);
-      expect(p.y).toBeCloseTo(bottom.outline[i].y + dy);
+      const corner = bottom.outline[i % bottom.outline.length];
+      expect(p.x).toBeCloseTo(corner.x + dx);
+      expect(p.y).toBeCloseTo(corner.y + dy);
       expect(pointInPolygon(p, top.outline)).toBe(true);
     });
   });
@@ -242,11 +245,96 @@ describe("box parts", () => {
   });
 });
 
+describe("split parts", () => {
+  const area = (parts: Part[]) => parts.reduce((sum, p) => sum + Math.abs(polygonArea(p.outline)), 0);
+  const count = (parts: Part[], key: "slots" | "holes") => parts.reduce((sum, p) => sum + p[key].length, 0);
+  const lengthOfGuides = (parts: Part[]) =>
+    parts
+      .flatMap((p) => p.guides)
+      .reduce((sum, g) => sum + g.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - g[i].x, p.y - g[i].y), 0), 0);
+
+  const cases = [2, 3, 4].flatMap((scale) =>
+    [4, 8, 16].flatMap((sides) =>
+      [bed, { width: 100, height: 160 }].map((size) => ({ scale, sides, width: size.width, height: size.height })),
+    ),
+  );
+
+  it.each(cases)(
+    "fits every piece on the bed and loses nothing: $scale×, $sides sides, $width × $height",
+    ({ scale, sides, width, height }) => {
+      for (const scan of [chicken(), chicken(90), trophy(2, 13)]) {
+        const cut = { ...options, kerf: 0, lidFingerHole: true, sides };
+        const outline = computeBoxFootprint(scan, cut).innerPolygon.map((p) => ({ x: p.x * scale, y: p.y * scale }));
+        const parts = generateBoxParts(outline, 40 * scale, cut);
+        const pieces = splitParts(parts, { width, height }, 0);
+        expect(pieces.length).toBeGreaterThanOrEqual(parts.length);
+        expect(pieces.filter((p) => !fitsBed(p, { width, height })).map((p) => p.name)).toEqual([]);
+        for (const { name } of parts) {
+          const whole = parts.filter((p) => p.name === name);
+          const split = pieces.filter((p) => p.name === name);
+          expect(area(split)).toBeCloseTo(area(whole), 3);
+          expect(count(split, "slots")).toBe(count(whole, "slots"));
+          expect(count(split, "holes")).toBe(count(whole, "holes"));
+          expect(lengthOfGuides(split)).toBeCloseTo(lengthOfGuides(whole), 3);
+          for (const piece of split) {
+            for (const p of [...piece.slots.flat(), ...piece.labels]) expect(pointInPolygon(p, piece.outline)).toBe(true);
+          }
+        }
+
+        const letters = pieces.flatMap((p) => p.labels.map((l) => l.text)).filter((text) => /^[A-H]+$/.test(text));
+        for (const letter of new Set(letters)) expect(letters.filter((l) => l === letter)).toHaveLength(2);
+        for (const piece of pieces.filter((p) => !parts.some((q) => q.outline.length === p.outline.length && q.width === p.width))) {
+          expect(piece.labels.some((l) => letters.includes(l.text))).toBe(true);
+        }
+        expect(buildSheet(pieces).svg).not.toContain("NaN");
+      }
+    },
+  );
+
+  it.each([60, 70, 75, 80])("gives every joint of the sample a puzzle shape: %i mm bed", (size) => {
+    const parts = generateBoxParts(computeBoxFootprint(chicken(), options).innerPolygon, 34, options);
+    const pieces = splitParts(parts, { width: size, height: size }, options.kerf);
+    const corners = (list: Part[]) => list.reduce((sum, p) => sum + p.outline.length, 0);
+    const joints = pieces.flatMap((p) => p.labels).filter((l) => /^[A-H]+$/.test(l.text)).length / 2;
+    const puzzleShapes = (corners(pieces) - corners(parts) - 4 * joints) / 8;
+    expect(joints).toBeGreaterThan(0);
+    expect(puzzleShapes).toBeGreaterThanOrEqual(joints);
+  });
+
+  it.each([60, 70, 80, 90, 100])("moves numbers out of the way to split a narrow trophy base: %i mm bed", (size) => {
+    const trophyBox = [
+      [5.8, 70.3], [-75.7, 70.3], [-75.7, 26.2], [-48.1, 2.7], [-66.9, -15.4], [-2.9, -15.4], [-21.8, 2.7], [5.8, 26.2],
+    ].map(([x, y]) => ({ x, y }));
+    const parts = generateBoxParts(trophyBox, 11.6, { ...options, lidFingerHole: true });
+    const pieces = splitParts(parts, { width: size, height: size }, options.kerf);
+    expect(pieces.filter((p) => !fitsBed(p, { width: size, height: size }))).toEqual([]);
+    const numbers = (list: Part[]) => list.flatMap((p) => p.labels.map((l) => l.text)).filter((t) => !/^[A-H]+$/.test(t)).sort();
+    expect(numbers(pieces)).toEqual(numbers(parts));
+    for (const piece of pieces) for (const label of piece.labels) expect(pointInPolygon(label, piece.outline)).toBe(true);
+  });
+
+  it("makes joints tighter by the kerf", () => {
+    const wall = generateBoxParts([{ x: 0, y: 0 }, { x: 150, y: 0 }, { x: 150, y: 50 }, { x: 0, y: 50 }], 40, options)[3];
+    const [loose, tight] = [0, 0.2].map((kerf) => splitParts([wall], bed, kerf));
+    expect(loose).toHaveLength(2);
+    const totalWidth = (pieces: Part[]) => pieces.reduce((sum, p) => sum + p.width, 0);
+    expect(totalWidth(tight) - totalWidth(loose)).toBeCloseTo(0.2);
+  });
+
+  it("does not freeze on a huge scan, and leaves parts that fit alone", () => {
+    const parts = generateBoxParts([{ x: 0, y: 0 }, { x: 2500, y: 0 }, { x: 2500, y: 2000 }, { x: 0, y: 2000 }], 1000, options);
+    expect(splitParts(parts, bed, 0.15).length).toBeLessThan(400);
+    const small = generateBoxParts(computeBoxFootprint(chicken(), options).innerPolygon, 30, options);
+    expect(splitParts(small, bed, 0.15)).toEqual(small);
+  });
+});
+
 describe("files", () => {
   it("writes the sample as an SVG in millimetres where every part fits the bed", () => {
     const { innerPolygon } = computeBoxFootprint(chicken(), options);
-    const sheet = buildSheet(generateBoxParts(innerPolygon, 30, options));
-    expect(sheet.oversizedParts).toHaveLength(0);
+    const parts = generateBoxParts(innerPolygon, 30, options);
+    const sheet = buildSheet(parts);
+    expect(parts.every((p) => fitsBed(p, bed))).toBe(true);
     expect(sheet.svg).toContain(`width="${sheet.width}mm" height="${sheet.height}mm"`);
     expect(sheet.svg).toContain(`viewBox="0 0 ${sheet.width} ${sheet.height}"`);
     expect(sheet.svg).not.toContain("NaN");
@@ -282,11 +370,11 @@ describe("files", () => {
   it("reports parts that are too big for the bed", () => {
     const big = [
       { x: 0, y: 0 },
-      { x: BED_LIMIT_MM, y: 0 },
-      { x: BED_LIMIT_MM, y: 40 },
+      { x: bed.width, y: 0 },
+      { x: bed.width, y: 40 },
       { x: 0, y: 40 },
     ];
-    const names = buildSheet(generateBoxParts(big, 20, options)).oversizedParts.map((p) => p.name);
+    const names = generateBoxParts(big, 20, options).filter((p) => !fitsBed(p, bed)).map((p) => p.name);
     expect(names).toContain("Base");
   });
 

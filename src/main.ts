@@ -5,7 +5,8 @@ import { generateBoxParts } from "./boxParts";
 import { computeBoxFootprint } from "./outline";
 import { defaultSettings, type Project, projectFromJson, projectToJson, type Settings, type Unit } from "./project";
 import { sheetWithRulers } from "./rulers";
-import { BED_LIMIT_MM, buildSheet } from "./svg";
+import { fitsBed, splitParts } from "./split";
+import { buildSheet } from "./svg";
 import { ScanViewer } from "./viewer";
 
 function el<T extends HTMLElement>(id: string): T {
@@ -21,6 +22,7 @@ const sidesSlider = el<HTMLInputElement>("sides");
 const sidesValue = el("sides-value");
 const status = el("status");
 const sheetNote = el("sheet-note");
+const splitNote = el("split-note");
 const warnings = el("warnings");
 const partsPreview = el("parts-preview");
 const downloadButton = el<HTMLButtonElement>("download-svg-button");
@@ -33,8 +35,8 @@ const presetButtons = document.querySelectorAll<HTMLButtonElement>("[data-sides]
 const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-view]");
 
 const AXES = ["x", "y", "z"] as const;
-const NUMBER_FIELDS = ["xyTolerance", "zTolerance", "materialThickness", "kerf"] as const;
-const CHECKBOXES = ["allowConcave", "lidRim", "lidFingerHole"] as const;
+const NUMBER_FIELDS = ["xyTolerance", "zTolerance", "materialThickness", "kerf", "bedWidth", "bedHeight"] as const;
+const CHECKBOXES = ["allowConcave", "lidRim", "lidFingerHole", "splitParts"] as const;
 
 const viewer = new ScanViewer(el("scan-view"));
 let settings = defaultSettings();
@@ -65,7 +67,9 @@ function update(moveCamera = false): void {
   viewer.showBox(innerPolygon, spaceInside);
 
   const parts = generateBoxParts(innerPolygon, spaceInside, settings);
-  const sheet = buildSheet(parts);
+  const bed = { width: settings.bedWidth, height: settings.bedHeight };
+  const pieces = settings.splitParts ? splitParts(parts, bed, settings.kerf) : parts;
+  const sheet = buildSheet(pieces);
   svg = sheet.svg;
   partsPreview.innerHTML = sheetWithRulers(sheet, settings.unit);
 
@@ -77,15 +81,20 @@ function update(moveCamera = false): void {
   const boxSize = [lid.width, lid.height, boxHeight].map((v) => v.toFixed(0)).join(" × ");
   status.textContent = `${innerPolygon.length} walls. The finished box is ${boxSize} mm.`;
 
-  const bed = `${BED_LIMIT_MM} × ${BED_LIMIT_MM} mm`;
-  const needsBatches = sheet.oversizedParts.length === 0 && Math.max(sheet.width, sheet.height) > BED_LIMIT_MM;
+  const bedText = `${bed.width} × ${bed.height} mm`;
+  const oversized = pieces.filter((part) => !fitsBed(part, bed));
+  const needsBatches = oversized.length === 0 && (sheet.width > bed.width || sheet.height > bed.height);
+  splitNote.hidden = pieces.length === parts.length;
   sheetNote.textContent =
     `All parts together need ${sheet.width.toFixed(0)} × ${sheet.height.toFixed(0)} mm of material.` +
-    (needsBatches ? ` Each part fits on a ${bed} laser bed, so you can cut them in batches.` : "");
+    (needsBatches ? ` Each part fits on a ${bedText} laser bed, so you can cut them in batches.` : "");
+  const advice = settings.splitParts
+    ? "It could not be split."
+    : "Turn on “Split parts that are too big” under Laser parts.";
   warnings.replaceChildren(
-    ...sheet.oversizedParts.map((part) => {
+    ...oversized.map((part) => {
       const item = document.createElement("li");
-      item.textContent = `${part.name} is ${part.width.toFixed(0)} × ${part.height.toFixed(0)} mm. It is too big for a ${bed} laser bed.`;
+      item.textContent = `${part.name} is ${part.width.toFixed(0)} × ${part.height.toFixed(0)} mm. It is too big for a ${bedText} laser bed. ${advice}`;
       return item;
     }),
   );

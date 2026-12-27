@@ -153,7 +153,7 @@ export function generateBoxParts(innerPoly: Point[], spaceInside: number, params
 
   const lidPlugOuter = offsetPolygon(innerPoly, -LID_PLUG_CLEARANCE_MM);
   parts.push(
-    buildPart("Lid top", { outline: lidTopOuter, holes, guides: [lidPlugOuter], labels: [lidLabel] }, seenFromBelow),
+    buildPart("Lid top", { outline: lidTopOuter, holes, guides: [[...lidPlugOuter, lidPlugOuter[0]]], labels: [lidLabel] }, seenFromBelow),
     buildPart("Lid bottom", { outline: lidPlugOuter, labels: [lidLabel] }, seenFromBelow),
   );
 

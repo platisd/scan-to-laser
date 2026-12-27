@@ -19,6 +19,13 @@ test("opens the sample, changes the box, and downloads and reloads it", async ({
   await page.click('button[data-view="parts"]');
   await expect(page.locator("#parts-preview svg")).toBeVisible();
 
+  await page.fill("#bedWidth", "60");
+  await page.fill("#bedHeight", "60");
+  await expect(page.locator("#warnings li").first()).toContainText("60 × 60 mm");
+  await page.check("#splitParts");
+  await expect(page.locator("#warnings li")).toHaveCount(0);
+  await expect(page.locator("#split-note")).toBeVisible();
+
   const svgDownload = page.waitForEvent("download");
   await page.click("#download-svg-button");
   expect((await svgDownload).suggestedFilename()).toBe("chicken-box.svg");

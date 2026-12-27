@@ -33,6 +33,7 @@ If you already have a 3D scan, the measuring is done. `scan-to-laser` uses it to
 4. Pick how many walls you want. More walls fit tighter, but take longer to glue.
 5. Set the thickness of your material and the kerf (how much the laser burns away).
 6. Look at **Laser parts**, then click **Download SVG**.
+   If a part is too big for your laser, set the size of your laser bed there and turn on **Split parts that are too big**.
 
 **Save project** downloads one `.json` file with your settings and your scan. Open it again with **Load project**.
 
@@ -42,6 +43,8 @@ If your scan is almost the same on both sides, the box is too. With an odd numbe
 Scans can have up to 300,000 triangles. If yours has more, simplify it in your scanner software first.
 
 ### Glue the box
+
+If some parts were split, glue those pieces first. Join the edges with the same letter, with all letters facing up.
 
 1. Glue each wall into the slot with the same number. The numbers face the inside of the box.
 2. Glue the smaller lid part onto the outline on the bigger one. Both **L** marks face you, on the same side.
@@ -56,7 +59,7 @@ Scans can have up to 300,000 triangles. If yours has more, simplify it in your s
 ### Hardware
 
 - A 3D scanner, or any `.stl` file
-- A laser cutter (e.g. Creality Falcon). The page warns you if a part is too big for a `120 × 120 mm` bed.
+- A laser cutter (e.g. Creality Falcon). The page warns you if a part is too big for the bed, and can split it.
 - Thin wood or acrylic (e.g. 3 mm)
 
 ## Development
@@ -73,6 +76,7 @@ npm run build     # static site in dist/
 | ----------------- | ---------------------------------------------- |
 | `src/outline.ts`  | Finds the shape of the box from the scan       |
 | `src/boxParts.ts` | Builds the base, walls, and lid                |
+| `src/split.ts`    | Splits parts that are too big for the laser    |
 | `src/svg.ts`      | Places the parts on a sheet and writes the SVG |
 | `src/rulers.ts`   | Adds rulers to the preview of the parts        |
 | `src/project.ts`  | Settings, and saving/loading projects          |

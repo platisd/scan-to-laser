@@ -19,6 +19,9 @@ export interface Settings {
   kerf: number;
   lidRim: boolean;
   lidFingerHole: boolean;
+  bedWidth: number;
+  bedHeight: number;
+  splitParts: boolean;
 }
 
 export interface Project {
@@ -39,6 +42,9 @@ export function defaultSettings(): Settings {
     kerf: 0.15,
     lidRim: true,
     lidFingerHole: false,
+    bedWidth: 120,
+    bedHeight: 120,
+    splitParts: false,
   };
 }
 

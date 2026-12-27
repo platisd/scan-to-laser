@@ -140,6 +140,20 @@
         </div>
 
         <div id="parts-panel" hidden>
+          <div class="field-grid">
+            <label class="field">
+              <span>Laser bed width (mm)</span>
+              <input type="number" id="bedWidth" min="50" max="3000" step="1" />
+            </label>
+            <label class="field">
+              <span>Laser bed height (mm)</span>
+              <input type="number" id="bedHeight" min="50" max="3000" step="1" />
+            </label>
+          </div>
+          <label class="checkbox">
+            <input type="checkbox" id="splitParts" />
+            Split parts that are too big
+          </label>
           <div id="parts-preview" class="preview-box laser-bg"></div>
           <p id="sheet-note" class="note after"></p>
           <ul class="legend">
@@ -147,6 +161,9 @@
             <li class="inner">Blue: cut first</li>
             <li class="outer">Red: cut last</li>
           </ul>
+          <p id="split-note" class="note" hidden>
+            Some parts are cut in pieces. Glue these first: join the edges with the same letter, with all letters facing up.
+          </p>
           <ol class="note">
             <li>Glue each wall into the slot with the same number. The numbers face the inside of the box.</li>
             <li>Glue the smaller lid part onto the outline on the bigger one. Both <strong>L</strong> marks face you, on the same side.</li>
