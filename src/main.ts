@@ -1,7 +1,7 @@
 // Connects the page controls to the 3D view, the box builder, and the file downloads.
 
 import "./style.css";
-import { generateBoxParts } from "./boxParts";
+import { type Edge, generateBoxParts } from "./boxParts";
 import { computeBoxFootprint } from "./outline";
 import { defaultSettings, type Project, projectFromJson, projectToJson, type Settings, type Unit } from "./project";
 import { sheetWithRulers } from "./rulers";
@@ -32,6 +32,7 @@ const message = el("message");
 
 const unitButtons = document.querySelectorAll<HTMLButtonElement>("[data-unit]");
 const presetButtons = document.querySelectorAll<HTMLButtonElement>("[data-sides]");
+const edgeButtons = document.querySelectorAll<HTMLButtonElement>("[data-edge]");
 const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-view]");
 
 const AXES = ["x", "y", "z"] as const;
@@ -63,10 +64,10 @@ function update(moveCamera = false): void {
   if (moveCamera) viewer.fitCamera(size);
 
   const spaceInside = size.z + settings.zTolerance;
-  const { innerPolygon, statusNote } = computeBoxFootprint(positions, settings);
+  const { innerPolygon, scanOutline, statusNote } = computeBoxFootprint(positions, settings);
   viewer.showBox(innerPolygon, spaceInside);
 
-  const parts = generateBoxParts(innerPolygon, spaceInside, settings);
+  const parts = generateBoxParts(innerPolygon, spaceInside, settings, scanOutline);
   const bed = { width: settings.bedWidth, height: settings.bedHeight };
   const pieces = settings.splitParts ? splitParts(parts, bed, settings.kerf) : parts;
   const sheet = buildSheet(pieces);
@@ -117,6 +118,7 @@ function showSettings(): void {
   sidesValue.textContent = String(settings.sides);
   for (const b of unitButtons) b.setAttribute("aria-pressed", String(b.dataset.unit === settings.unit));
   for (const b of presetButtons) b.setAttribute("aria-pressed", String(Number(b.dataset.sides) === settings.sides));
+  for (const b of edgeButtons) b.setAttribute("aria-pressed", String(b.dataset.edge === settings.edge));
 }
 
 function download(content: string, type: string, fileName: string): void {
@@ -205,6 +207,13 @@ el("reset-rotation-button").addEventListener("click", () => {
 for (const button of presetButtons) {
   button.addEventListener("click", () => {
     settings.sides = Number(button.dataset.sides);
+    update();
+  });
+}
+for (const button of edgeButtons) {
+  button.addEventListener("click", () => {
+    settings.edge = button.dataset.edge as Edge;
+    settings.lidRim = settings.edge === "round";
     update();
   });
 }

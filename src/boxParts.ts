@@ -1,12 +1,25 @@
 // Builds the flat parts of the box: base, two-layer lid, and walls.
 // Every part is drawn as you see it when its engraved side faces you.
 
-import { BASE_LIP_MM, LID_RIM_EXTRA_MM, offsetPolygon, type Point, polygonCentroid, wallTrims } from "./outline";
+import {
+  BASE_LIP_MM,
+  flushCorners,
+  LID_RIM_EXTRA_MM,
+  offsetPolygon,
+  type Point,
+  polygonCentroid,
+  roundOutline,
+  wallTrims,
+} from "./outline";
 
 const LID_PLUG_CLEARANCE_MM = 0.35;
 const LID_LABEL_ROOM_MM = 7;
 
+export type Edge = "round" | "flush";
+
 export interface BoxOptions {
+  edge: Edge;
+  xyTolerance: number;
   materialThickness: number;
   kerf: number;
   lidRim: boolean;
@@ -43,8 +56,14 @@ const seenFromAbove = (p: Point): Point => ({ x: p.x, y: -p.y });
 const seenFromBelow = (p: Point): Point => p;
 const seenFromInside = (p: Point): Point => ({ x: -p.x, y: p.y });
 
-export function generateBoxParts(innerPoly: Point[], spaceInside: number, params: BoxOptions): Part[] {
-  const { materialThickness, kerf, lidRim, lidFingerHole } = params;
+export function generateBoxParts(
+  innerPoly: Point[],
+  spaceInside: number,
+  params: BoxOptions,
+  scanOutline: Point[] = innerPoly,
+): Part[] {
+  const { edge, xyTolerance, materialThickness, kerf, lidRim, lidFingerHole } = params;
+  const isFlush = edge === "flush";
   const n = innerPoly.length;
   const parts: Part[] = [];
   // The lower lid part sits inside the walls, so it needs its own room above the object.
@@ -92,7 +111,11 @@ export function generateBoxParts(innerPoly: Point[], spaceInside: number, params
     return tabs;
   });
 
-  const baseOuter = offsetPolygon(innerPoly, materialThickness + BASE_LIP_MM);
+  const outerCorners = (extra: number): Point[][] =>
+    isFlush
+      ? flushCorners(innerPoly, materialThickness + extra)
+      : [roundOutline(innerPoly, scanOutline, xyTolerance, materialThickness + BASE_LIP_MM + extra)];
+  const baseCorners = outerCorners(0);
   const slots: Point[][] = [];
   const baseLabels: Label[] = [];
 
@@ -106,13 +129,14 @@ export function generateBoxParts(innerPoly: Point[], spaceInside: number, params
       const s0 = tab.center - slotW / 2;
       const s1 = tab.center + slotW / 2;
       const d0 = kerf / 2;
-      const d1 = d0 + slotDepth;
+      const d1 = isFlush ? materialThickness : d0 + slotDepth;
 
       const p1 = { x: e.a.x + e.tx * s0 + e.nx * d0, y: e.a.y + e.ty * s0 + e.ny * d0 };
       const p2 = { x: e.a.x + e.tx * s1 + e.nx * d0, y: e.a.y + e.ty * s1 + e.ny * d0 };
       const p3 = { x: e.a.x + e.tx * s1 + e.nx * d1, y: e.a.y + e.ty * s1 + e.ny * d1 };
       const p4 = { x: e.a.x + e.tx * s0 + e.nx * d1, y: e.a.y + e.ty * s0 + e.ny * d1 };
-      slots.push([p1, p2, p3, p4]);
+      if (isFlush) baseCorners[i].push(p4, p1, p2, p3);
+      else slots.push([p1, p2, p3, p4]);
     }
 
     const midX = (e.a.x + e.b.x) / 2;
@@ -126,7 +150,7 @@ export function generateBoxParts(innerPoly: Point[], spaceInside: number, params
     });
   }
 
-  parts.push(buildPart("Base", { outline: baseOuter, slots, labels: baseLabels }, seenFromAbove));
+  parts.push(buildPart("Base", { outline: baseCorners.flat(), slots, labels: baseLabels }, seenFromAbove));
 
   const firstEdge = edges[0];
   const lidLabel: Label = {
@@ -136,8 +160,7 @@ export function generateBoxParts(innerPoly: Point[], spaceInside: number, params
     size: 3.6,
   };
 
-  const lidTopOffset = materialThickness + BASE_LIP_MM + (lidRim ? LID_RIM_EXTRA_MM : 0);
-  const lidTopOuter = offsetPolygon(innerPoly, lidTopOffset);
+  const lidTopOuter = outerCorners(lidRim ? LID_RIM_EXTRA_MM : 0).flat();
   const holes: Circle[] = [];
 
   if (lidFingerHole) {

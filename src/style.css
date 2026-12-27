@@ -368,6 +368,7 @@ button.small {
 
 .mode-switch.wide {
   display: flex;
+  margin-top: 12px;
 }
 
 .mode-switch.wide .mode-btn {

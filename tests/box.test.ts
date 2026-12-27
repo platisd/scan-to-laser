@@ -4,15 +4,15 @@ import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { describe, expect, it } from "vitest";
 import { generateBoxParts, type Part } from "../src/boxParts";
-import { computeBoxFootprint, hasReflexVertex, MIN_WALL_MM, type Point, pointInPolygon, polygonArea, wallTrims } from "../src/outline";
-import { defaultSettings, projectFromJson, projectToJson } from "../src/project";
+import { computeBoxFootprint, cross2D, hasReflexVertex, MIN_WALL_MM, type Point, pointInPolygon, polygonArea, wallTrims } from "../src/outline";
+import { defaultSettings, projectFromJson, projectToJson, type Settings } from "../src/project";
 import { rulerSteps, sheetWithRulers } from "../src/rulers";
 import { fitsBed, splitParts } from "../src/split";
 import { buildSheet, squarestLayout } from "../src/svg";
 
 const file = readFileSync(resolve(__dirname, "../public/chicken.stl"));
 const stl = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
-const options = defaultSettings();
+const options: Settings = { ...defaultSettings(), edge: "round", lidRim: true };
 const bed = { width: options.bedWidth, height: options.bedHeight };
 
 function chicken(xDegrees = 0, yDegrees = 0, scale = 1): ArrayLike<number> {
@@ -55,6 +55,18 @@ function wallWidths(polygon: Point[]): number[] {
     const next = polygon[(i + 1) % polygon.length];
     return Math.hypot(next.x - p.x, next.y - p.y);
   });
+}
+
+function crossesItself(polygon: Point[]): boolean {
+  const next = (i: number) => polygon[(i + 1) % polygon.length];
+  return polygon.some((a, i) =>
+    polygon.some(
+      (c, j) =>
+        j > i &&
+        cross2D(a, next(i), c) * cross2D(a, next(i), next(j)) < -1e-9 &&
+        cross2D(c, next(j), a) * cross2D(c, next(j), next(i)) < -1e-9,
+    ),
+  );
 }
 
 function widthAtY(part: Part, y: number): number {
@@ -217,6 +229,44 @@ describe("box parts", () => {
     },
   );
 
+  it.each([1.5, 3, 6].flatMap((thickness) => [4, 8, 16].map((sides) => ({ thickness, sides }))))(
+    "covers the walls with a round edge, and ends at the walls with a flush edge: $thickness mm, $sides sides",
+    ({ thickness, sides }) => {
+      for (const scan of [trophy(), trophy(2, 13), chicken(), chicken(90), chicken(0, 0, 2)]) {
+        const cut = { ...options, sides, materialThickness: thickness, lidRim: false };
+        const { innerPolygon, scanOutline } = computeBoxFootprint(scan, cut);
+        const [round, flush] = (["round", "flush"] as const).map((edge) =>
+          generateBoxParts(innerPolygon, 20, { ...cut, edge }, scanOutline),
+        );
+        for (const parts of [round, flush]) {
+          for (const name of ["Base", "Lid top"]) expect(crossesItself(part(parts, name).outline)).toBe(false);
+        }
+
+        const mark = part(round, "Lid top").guides[0][0];
+        const flushMark = part(flush, "Lid top").guides[0][0];
+        const flushLid = part(flush, "Lid top").outline.map((p) => ({ x: p.x - flushMark.x, y: p.y - flushMark.y }));
+        const roundLid = part(round, "Lid top").outline.map((p) => ({ x: p.x - mark.x, y: p.y - mark.y }));
+        for (const p of flushLid) expect(pointInPolygon(p, roundLid)).toBe(true);
+
+        const guide = part(flush, "Lid top").guides[0];
+        const distanceToGuide = (p: Point) =>
+          Math.min(
+            ...guide.slice(1).map((b, i) => {
+              const a = guide[i];
+              const [dx, dy] = [b.x - a.x, b.y - a.y];
+              const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+              return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+            }),
+          );
+        for (const p of part(flush, "Lid top").outline) expect(distanceToGuide(p)).toBeLessThan(thickness + 1);
+
+        const notchPoints = part(round, "Base").slots.length * 4;
+        expect(part(flush, "Base").slots).toHaveLength(0);
+        expect(part(flush, "Base").outline).toHaveLength(part(flush, "Lid top").outline.length + notchPoints);
+      }
+    },
+  );
+
   it("leaves room for the lower lid part", () => {
     const wall = part(generateBoxParts(wideAtTheFront, 20, options), "Wall 1");
     const tabAndLid = 2 * options.materialThickness;
@@ -255,17 +305,22 @@ describe("split parts", () => {
 
   const cases = [2, 3, 4].flatMap((scale) =>
     [4, 8, 16].flatMap((sides) =>
-      [bed, { width: 100, height: 160 }].map((size) => ({ scale, sides, width: size.width, height: size.height })),
+      [
+        { ...bed, edge: "round" as const },
+        { ...bed, edge: "flush" as const },
+        { width: 100, height: 160, edge: "round" as const },
+      ].map((size) => ({ scale, sides, ...size })),
     ),
   );
 
   it.each(cases)(
-    "fits every piece on the bed and loses nothing: $scale×, $sides sides, $width × $height",
-    ({ scale, sides, width, height }) => {
+    "fits every piece on the bed and loses nothing: $scale×, $sides sides, $edge, $width × $height",
+    ({ scale, sides, edge, width, height }) => {
       for (const scan of [chicken(), chicken(90), trophy(2, 13)]) {
-        const cut = { ...options, kerf: 0, lidFingerHole: true, sides };
-        const outline = computeBoxFootprint(scan, cut).innerPolygon.map((p) => ({ x: p.x * scale, y: p.y * scale }));
-        const parts = generateBoxParts(outline, 40 * scale, cut);
+        const cut = { ...options, kerf: 0, lidFingerHole: true, sides, edge };
+        const { innerPolygon, scanOutline } = computeBoxFootprint(scan, cut);
+        const [walls, curves] = [innerPolygon, scanOutline].map((poly) => poly.map((p) => ({ x: p.x * scale, y: p.y * scale })));
+        const parts = generateBoxParts(walls, 40 * scale, cut, curves);
         const pieces = splitParts(parts, { width, height }, 0);
         expect(pieces.length).toBeGreaterThanOrEqual(parts.length);
         expect(pieces.filter((p) => !fitsBed(p, { width, height })).map((p) => p.name)).toEqual([]);

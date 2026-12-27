@@ -17,7 +17,7 @@ The SVG is at real size in millimetres, with three layers, in the order to run t
 | Layer         | Colour | What it is                           |
 | ------------- | ------ | ------------------------------------ |
 | **Engrave**   | black  | Numbers and lines that help you glue |
-| **Cut inner** | blue   | Slots in the base, finger hole       |
+| **Cut inner** | blue   | Slots in a round base, finger hole   |
 | **Cut outer** | red    | The outline of every part (cut last) |
 
 ## Why?
@@ -32,7 +32,10 @@ If you already have a 3D scan, the measuring is done. `scan-to-laser` uses it to
 3. Rotate the scan the way it should lie in the box.
 4. Pick how many walls you want. More walls fit tighter, but take longer to glue.
 5. Set the thickness of your material and the kerf (how much the laser burns away).
-6. Look at **Laser parts**, then click **Download SVG**.
+6. Pick the edge of the base and lid.
+   1. **Flush edge** ends where the walls end.
+   2. **Round edge** follows the curves of your object.
+7. Look at **Laser parts**, then click **Download SVG**.
    If a part is too big for your laser, set the size of your laser bed there and turn on **Split parts that are too big**.
 
 **Save project** downloads one `.json` file with your settings and your scan. Open it again with **Load project**.
@@ -49,6 +52,8 @@ If some parts were split, glue those pieces first. Join the edges with the same 
 1. Glue each wall into the slot with the same number. The numbers face the inside of the box.
 2. Glue the smaller lid part onto the outline on the bigger one. Both **L** marks face you, on the same side.
 3. Turn the lid over and close the box, with the **L** inside, next to wall 1. Do not glue the lid to the box.
+
+With a "flush" edge, the slots are open at the edge of the base, so you can see the ends of the walls from outside.
 
 ### Software
 

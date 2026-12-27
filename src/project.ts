@@ -1,5 +1,7 @@
 // Saves and loads a project: all settings and the scan itself in one .json file.
 
+import type { Edge } from "./boxParts";
+
 export type Unit = "mm" | "in";
 
 export interface Rotation {
@@ -17,6 +19,7 @@ export interface Settings {
   zTolerance: number;
   materialThickness: number;
   kerf: number;
+  edge: Edge;
   lidRim: boolean;
   lidFingerHole: boolean;
   bedWidth: number;
@@ -40,7 +43,8 @@ export function defaultSettings(): Settings {
     zTolerance: 2,
     materialThickness: 3,
     kerf: 0.15,
-    lidRim: true,
+    edge: "flush",
+    lidRim: false,
     lidFingerHole: false,
     bedWidth: 120,
     bedHeight: 120,

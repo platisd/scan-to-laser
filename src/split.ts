@@ -16,6 +16,7 @@ const LETTER_SIZE_MM = 3;
 const LETTERS = "ABCDEFGH";
 const SEARCH_STEP_MM = 0.5;
 const LONGEST_LABEL_MOVE_MM = 15;
+const SHARP_TURN_DEG = 30;
 // Without a limit, a scan opened in the wrong unit would freeze the page with thousands of pieces.
 const MAX_PIECES_PER_PART = 16;
 
@@ -116,11 +117,13 @@ function findSeam(piece: Piece, bedLength: number, kerf: number, avoid: number[]
   const longestLast = bedLength - kerf;
   const blocked = [...piece.keys, ...piece.holes.map(holeArea), ...piece.slots.map(bounds)];
 
+  const corners = piece.outline.filter((_, i) => isCorner(piece.outline, i));
+
   const isPossible = (x: number) =>
-    blocked.every((area) => !isNearSeam(area, x)) && piece.outline.every((p) => Math.abs(p.x - x) > SEARCH_STEP_MM);
+    blocked.every((area) => !isNearSeam(area, x)) && corners.every((p) => Math.abs(p.x - x) > SEARCH_STEP_MM);
   const keepsLabels = (x: number) => piece.labels.every((label) => !isNearSeam(labelArea(label), x));
   const isWeak = (x: number) =>
-    piece.outline.some((p) => Math.abs(p.x - x) < HALF_WIDEST_TAB_MM) ||
+    corners.some((p) => Math.abs(p.x - x) < HALF_WIDEST_TAB_MM) ||
     avoid.some((other) => Math.abs(other - x) < LID_SEAM_STAGGER_MM) ||
     seamSpans(piece.outline, x).some(([y0, y1]) => y1 - y0 < MIN_SEAM_MM);
 
@@ -151,6 +154,14 @@ function findSeam(piece: Piece, bedLength: number, kerf: number, avoid: number[]
     lastResort ??= possible[0];
   }
   return lastResort;
+}
+
+// A round outline has many points. Only its sharp turns, and the points where it turns back, are a problem for a seam.
+function isCorner(outline: Point[], i: number): boolean {
+  const [prev, p, next] = [-1, 0, 1].map((k) => outline[(i + k + outline.length) % outline.length]);
+  const [a, b] = [{ x: p.x - prev.x, y: p.y - prev.y }, { x: next.x - p.x, y: next.y - p.y }];
+  const turn = Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
+  return a.x * b.x <= 0 || Math.abs(turn) > (SHARP_TURN_DEG * Math.PI) / 180;
 }
 
 function markSeam(piece: Piece, seam: number, nextLetter: () => string) {

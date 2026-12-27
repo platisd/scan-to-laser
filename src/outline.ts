@@ -3,6 +3,8 @@
 const MIN_INWARD_ANGLE_DEG = 80;
 export const MIN_WALL_MM = 8;
 const SMOOTHING_RADII_MM = [3, 6];
+const ROUND_EDGE_SMOOTHING_MM = 20;
+const ROUND_EDGE_BLEND_MM = 4;
 const MAX_UNEVENNESS = 0.02;
 const MAX_EXTRA_AREA_FOR_SYMMETRY = 1.1;
 export const BASE_LIP_MM = 2.5;
@@ -22,6 +24,7 @@ export interface FootprintOptions {
 
 export interface Footprint {
   innerPolygon: Point[];
+  scanOutline: Point[];
   statusNote: string;
 }
 
@@ -30,7 +33,12 @@ export function computeBoxFootprint(positions: ArrayLike<number>, options: Footp
   const hull = computeConvexHull(uniquePoints(positions));
   const addTolerance = (poly: Point[]) => offsetPolygon(ensureCCW(poly), xyTolerance);
 
-  if (sides <= 4) return { innerPolygon: addTolerance(minAreaBoundingRect(hull)), statusNote: "" };
+  const smoothOutline = (scan: ArrayLike<number>) =>
+    traceShadow(scan, uniquePoints(scan), hull, ROUND_EDGE_SMOOTHING_MM) ?? hull;
+
+  if (sides <= 4) {
+    return { innerPolygon: addTolerance(minAreaBoundingRect(hull)), scanOutline: smoothOutline(positions), statusNote: "" };
+  }
 
   const smallestBox = (outline: Point[], mirror?: Mirror): Point[] | null => {
     let best: Point[] | null = null;
@@ -63,11 +71,13 @@ export function computeBoxFootprint(positions: ArrayLike<number>, options: Footp
       .sort((a, b) => polygonArea(a) - polygonArea(b))[0];
   };
 
+  let scanOutline = smoothOutline(positions);
   let innerPolygon = smallestBoxAround(positions) ?? addTolerance(minAreaBoundingRect(hull));
   const mirror = findMirror(traceShadow(positions, uniquePoints(positions), hull, SMOOTHING_RADII_MM[0]) ?? hull);
   const symmetric = mirror && smallestBoxAround(withMirrorImage(positions, mirror), mirror);
   if (symmetric && polygonArea(symmetric) <= polygonArea(innerPolygon) * MAX_EXTRA_AREA_FOR_SYMMETRY) {
     innerPolygon = symmetric;
+    scanOutline = smoothOutline(withMirrorImage(positions, mirror));
   }
 
   const notes: string[] = [];
@@ -81,7 +91,7 @@ export function computeBoxFootprint(positions: ArrayLike<number>, options: Footp
   if (innerPolygon.length < sides) {
     notes.push(`${innerPolygon.length} walls are enough. More walls would be too small or not fit better.`);
   }
-  return { innerPolygon, statusNote: notes.join(" ") };
+  return { innerPolygon, scanOutline, statusNote: notes.join(" ") };
 }
 
 interface Mirror {
@@ -479,7 +489,7 @@ function traceShadow(
   if (width < 5 || height < 5) return null;
 
   const maxGrid = 280;
-  const padMm = Math.max(8, Math.min(20, Math.max(width, height) * 0.15));
+  const padMm = Math.max(8, smoothingRadiusMm + 2, Math.min(20, Math.max(width, height) * 0.15));
   const totalW = width + padMm * 2;
   const totalH = height + padMm * 2;
   const scale = Math.min(2.0, maxGrid / Math.max(totalW, totalH));
@@ -708,4 +718,54 @@ export function offsetPolygon(poly: Point[], distance: number): Point[] {
     }
   }
   return out;
+}
+
+// Goes around the walls at the given distance, and follows the curves of the scan where it can.
+export function roundOutline(walls: Point[], scanOutline: Point[], tolerance: number, distance: number): Point[] {
+  const signedDistance = (p: Point, poly: Point[]) => distancePointToPolygon(p, poly) * (pointInPolygon(p, poly) ? -1 : 1);
+  const outside = (p: Point) => {
+    const toWalls = signedDistance(p, walls);
+    const toScan = signedDistance(p, scanOutline) - tolerance;
+    const blend = Math.max(0, 1 - Math.abs(toWalls - toScan) / ROUND_EDGE_BLEND_MM);
+    return Math.min(toWalls, toScan) - (blend * blend * ROUND_EDGE_BLEND_MM) / 4 - distance;
+  };
+
+  const all = [...walls, ...scanOutline];
+  const pad = distance + tolerance + ROUND_EDGE_BLEND_MM;
+  const minX = Math.min(...all.map((p) => p.x)) - pad;
+  const minY = Math.min(...all.map((p) => p.y)) - pad;
+  const width = Math.max(...all.map((p) => p.x)) + pad - minX;
+  const height = Math.max(...all.map((p) => p.y)) + pad - minY;
+  const scale = Math.min(1, 200 / Math.max(width, height));
+  const gw = Math.ceil(width * scale);
+  const gh = Math.ceil(height * scale);
+  const mask = Uint8Array.from({ length: gw * gh }, (_, i) =>
+    Number(outside({ x: minX + ((i % gw) + 0.5) / scale, y: minY + (Math.floor(i / gw) + 0.5) / scale }) <= 0),
+  );
+
+  // The grid is coarse, so move each point onto the exact line.
+  const step = 0.01;
+  const moveToLine = (p: Point): Point => {
+    const value = outside(p);
+    const dx = (outside({ x: p.x + step, y: p.y }) - value) / step;
+    const dy = (outside({ x: p.x, y: p.y + step }) - value) / step;
+    const slope = dx * dx + dy * dy || 1;
+    return { x: p.x - (value * dx) / slope, y: p.y - (value * dy) / slope };
+  };
+  const contour = traceOuterContour(mask, gw, gh, minX, minY, scale)!;
+  const exact = contour.map((p) => moveToLine(moveToLine(moveToLine(p))));
+  return ensureCCW(douglasPeuckerClosed(exact, 0.03));
+}
+
+// The points of the flush outline at each corner. An outward corner is cut off, because the walls leave a gap there.
+export function flushCorners(poly: Point[], distance: number): Point[][] {
+  const n = poly.length;
+  return offsetPolygon(poly, distance).map((mitre, i) => {
+    if (inwardTurn(poly, i) > 0) return [mitre];
+    const p = poly[i];
+    return [[poly[(i - 1 + n) % n], p], [p, poly[(i + 1) % n]]].map(([a, b]) => ({
+      x: p.x + ((b.y - a.y) / dist(a, b)) * distance,
+      y: p.y - ((b.x - a.x) / dist(a, b)) * distance,
+    }));
+  });
 }
