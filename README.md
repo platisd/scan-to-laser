@@ -8,7 +8,7 @@ Scan. Fit. Cut. 📦
 You get one ready-to-cut SVG for your laser cutter.
 
 It runs fully in the browser: **https://platisd.github.io/scan-to-laser/**<br>
-Your scan never leaves your computer. There is no server.
+Your scan never leaves your computer. There is no "backend" server.
 
 ![The scan-to-laser page with a scanned chicken](docs/screenshot.png)
 
@@ -58,9 +58,14 @@ If some parts were split, glue those pieces first. Join the edges with the same 
 
 ### Hardware
 
-- A 3D scanner, or any `.stl` file
-- A laser cutter (e.g. Creality Falcon). The page warns you if a part is too big for the bed, and can split it.
-- Thin wood or acrylic (e.g. 3 mm)
+- A 3D scanner, or any `.stl` file.
+  - I use the [Creality Raptor Pro Max]
+    for my designs, including the sample 🐔 STL. Raptor Pro Max is very powerful and relatively easy to use without prior experience.
+- A laser cutter (e.g. [Creality Falcon T1C]). The page warns you if a part is too big for the bed, and can split it.
+- Thin wood or acrylic
+
+[Creality Raptor Pro Max]: https://store.creality.com/eu/products/creality-raptor-pro-max-3d-scanner
+[Creality Falcon T1C]: https://www.crealityfalcon.com/products/creality-falcon-t1c-5-5w-ir-15w-diode-compact-dual-laser?utm_source=eco&utm_medium=pr&utm_campaign=sylvia
 
 ## Development
 
@@ -71,15 +76,3 @@ npm test          # checks for the box shape, parts, and files
 npm run test:ui   # checks in a real browser (needs Chrome)
 npm run build     # static site in dist/
 ```
-
-| Where             | What is in it                                  |
-| ----------------- | ---------------------------------------------- |
-| `src/outline.ts`  | Finds the shape of the box from the scan       |
-| `src/boxParts.ts` | Builds the base, walls, and lid                |
-| `src/split.ts`    | Splits parts that are too big for the laser    |
-| `src/svg.ts`      | Places the parts on a sheet and writes the SVG |
-| `src/rulers.ts`   | Adds rulers to the preview of the parts        |
-| `src/project.ts`  | Settings, and saving/loading projects          |
-| `src/viewer.ts`   | Shows the scan and the box in 3D               |
-| `src/main.ts`     | Connects the page controls to everything else  |
-| `public`          | The sample chicken                             |
