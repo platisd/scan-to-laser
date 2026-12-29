@@ -2,7 +2,7 @@
 
 import "./style.css";
 import { type Edge, generateBoxParts } from "./boxParts";
-import { computeBoxFootprint } from "./outline";
+import { computeBoxFootprint, fingerCorners } from "./outline";
 import { defaultSettings, type Project, projectFromJson, projectToJson, type Settings, type Unit } from "./project";
 import { sheetWithRulers } from "./rulers";
 import { fitsBed, splitParts } from "./split";
@@ -37,7 +37,7 @@ const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-view]");
 
 const AXES = ["x", "y", "z"] as const;
 const NUMBER_FIELDS = ["xyTolerance", "zTolerance", "materialThickness", "kerf", "bedWidth", "bedHeight"] as const;
-const CHECKBOXES = ["allowConcave", "lidRim", "lidFingerHole", "splitParts"] as const;
+const CHECKBOXES = ["allowConcave", "lidRim", "lidFingerHole", "fingerJoints", "splitParts"] as const;
 
 const viewer = new ScanViewer(el("scan-view"));
 let settings = defaultSettings();
@@ -76,7 +76,8 @@ function update(moveCamera = false): void {
 
   const sizeText = [size.x, size.y, size.z].map((v) => v.toFixed(1)).join(" × ");
   scanInfo.textContent = `${scan.fileName}: ${sizeText} mm, ${scan.triangles.toLocaleString("en")} triangles`;
-  fitNote.textContent = statusNote;
+  const noFingers = settings.fingerJoints && !fingerCorners(innerPolygon).includes(true);
+  fitNote.textContent = [statusNote, noFingers ? "No corner has the right angle for finger joints." : ""].join(" ").trim();
   const lid = parts.find((part) => part.name === "Lid top")!;
   const boxHeight = spaceInside + 3 * settings.materialThickness;
   const boxSize = [lid.width, lid.height, boxHeight].map((v) => v.toFixed(0)).join(" × ");

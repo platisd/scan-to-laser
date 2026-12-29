@@ -3,9 +3,11 @@
 
 import {
   BASE_LIP_MM,
+  fingerCorners,
   flushCorners,
   LID_RIM_EXTRA_MM,
   offsetPolygon,
+  outwardTurn,
   type Point,
   polygonCentroid,
   roundOutline,
@@ -14,6 +16,7 @@ import {
 
 const LID_PLUG_CLEARANCE_MM = 0.35;
 const LID_LABEL_ROOM_MM = 7;
+const FINGER_HEIGHT_MM = 8;
 
 export type Edge = "round" | "flush";
 
@@ -24,6 +27,7 @@ export interface BoxOptions {
   kerf: number;
   lidRim: boolean;
   lidFingerHole: boolean;
+  fingerJoints: boolean;
 }
 
 export interface Circle {
@@ -62,7 +66,7 @@ export function generateBoxParts(
   params: BoxOptions,
   scanOutline: Point[] = innerPoly,
 ): Part[] {
-  const { edge, xyTolerance, materialThickness, kerf, lidRim, lidFingerHole } = params;
+  const { edge, xyTolerance, materialThickness, kerf, lidRim, lidFingerHole, fingerJoints } = params;
   const isFlush = edge === "flush";
   const n = innerPoly.length;
   const parts: Part[] = [];
@@ -82,6 +86,8 @@ export function generateBoxParts(
   });
 
   const trims = wallTrims(innerPoly, materialThickness);
+
+  const fingers = fingerJoints ? fingerCorners(innerPoly) : innerPoly.map(() => false);
 
   const edgeTabs = edges.map((e, i) => {
     const trimStart = trims[i];
@@ -113,7 +119,7 @@ export function generateBoxParts(
 
   const outerCorners = (extra: number): Point[][] =>
     isFlush
-      ? flushCorners(innerPoly, materialThickness + extra)
+      ? flushCorners(innerPoly, materialThickness + extra, fingers)
       : [roundOutline(innerPoly, scanOutline, xyTolerance, materialThickness + BASE_LIP_MM + extra)];
   const baseCorners = outerCorners(0);
   const slots: Point[][] = [];
@@ -188,10 +194,25 @@ export function generateBoxParts(
     const xEnd = e.len - trimEnd;
     const tabs = edgeTabs[i];
 
-    const pts: Point[] = [];
-    pts.push({ x: xStart, y: 0 });
-    pts.push({ x: xEnd, y: 0 });
-    pts.push({ x: xEnd, y: wallHeight });
+    // The two walls of a corner take turns reaching past it, up to where their outer faces meet.
+    const end = (corner: number, at: number, outward: number, firstFinger: number): Point[] => {
+      if (!fingers[corner]) return [{ x: at, y: 0 }, { x: at, y: wallHeight }];
+      const turn = outwardTurn(innerPoly, corner);
+      const reach = materialThickness * Math.tan(turn / 2);
+      const setBack = Math.max(0, reach * Math.cos(turn));
+      const count = Math.max(2, Math.round(wallHeight / FINGER_HEIGHT_MM));
+      const isFinger = (k: number) => k % 2 === firstFinger;
+      return Array.from({ length: count }, (_, k) => {
+        const x = at + outward * (isFinger(k) ? reach : -setBack);
+        const edgeY = (j: number) => (j * wallHeight) / count + (isFinger(j - 1) ? kerf / 2 : -kerf / 2);
+        return [
+          { x, y: k === 0 ? 0 : edgeY(k) },
+          { x, y: k === count - 1 ? wallHeight : edgeY(k + 1) },
+        ];
+      }).flat();
+    };
+
+    const pts: Point[] = end((i + 1) % n, xEnd, 1, 0);
 
     const sortedTabs = [...tabs].sort((a, b) => b.center - a.center);
     for (const tab of sortedTabs) {
@@ -204,7 +225,7 @@ export function generateBoxParts(
       pts.push({ x: tLeft, y: wallHeight });
     }
 
-    pts.push({ x: xStart, y: wallHeight });
+    pts.push(...end(i, xStart, -1, 1).reverse());
 
     const wallCenter = (xStart + xEnd) / 2;
     const labelY = Math.max(4.5, wallHeight - 6.5);

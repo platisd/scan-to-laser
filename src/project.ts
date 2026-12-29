@@ -22,6 +22,7 @@ export interface Settings {
   edge: Edge;
   lidRim: boolean;
   lidFingerHole: boolean;
+  fingerJoints: boolean;
   bedWidth: number;
   bedHeight: number;
   splitParts: boolean;
@@ -46,6 +47,7 @@ export function defaultSettings(): Settings {
     edge: "flush",
     lidRim: false,
     lidFingerHole: false,
+    fingerJoints: true,
     bedWidth: 120,
     bedHeight: 120,
     splitParts: false,

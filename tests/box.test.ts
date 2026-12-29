@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { describe, expect, it } from "vitest";
 import { generateBoxParts, type Part } from "../src/boxParts";
-import { computeBoxFootprint, cross2D, hasReflexVertex, MIN_WALL_MM, type Point, pointInPolygon, polygonArea, wallTrims } from "../src/outline";
+import { computeBoxFootprint, cross2D, fingerCorners, hasReflexVertex, MIN_WALL_MM, outwardTurn, type Point, pointInPolygon, polygonArea, wallTrims } from "../src/outline";
 import { defaultSettings, projectFromJson, projectToJson, type Settings } from "../src/project";
 import { rulerSteps, sheetWithRulers } from "../src/rulers";
 import { fitsBed, splitParts } from "../src/split";
@@ -184,7 +184,7 @@ describe("box parts", () => {
   it.each([1.5, 3, 6].flatMap((thickness) => [8, 12, 16].map((sides) => ({ thickness, sides }))))(
     "keeps glued walls apart, with a slot for every tab: $thickness mm, $sides sides",
     ({ thickness, sides }) => {
-      const cut = { ...options, sides, materialThickness: thickness };
+      const cut = { ...options, sides, materialThickness: thickness, fingerJoints: false };
       for (const scan of [trophy(), trophy(2), chicken(), chicken(90), chicken(0, 0, 0.5)]) {
         const { innerPolygon } = computeBoxFootprint(scan, cut);
         const parts = generateBoxParts(innerPolygon, 20, cut);
@@ -233,7 +233,7 @@ describe("box parts", () => {
     "covers the walls with a round edge, and ends at the walls with a flush edge: $thickness mm, $sides sides",
     ({ thickness, sides }) => {
       for (const scan of [trophy(), trophy(2, 13), chicken(), chicken(90), chicken(0, 0, 2)]) {
-        const cut = { ...options, sides, materialThickness: thickness, lidRim: false };
+        const cut = { ...options, sides, materialThickness: thickness, lidRim: false, fingerJoints: false };
         const { innerPolygon, scanOutline } = computeBoxFootprint(scan, cut);
         const [round, flush] = (["round", "flush"] as const).map((edge) =>
           generateBoxParts(innerPolygon, 20, { ...cut, edge }, scanOutline),
@@ -263,6 +263,50 @@ describe("box parts", () => {
         const notchPoints = part(round, "Base").slots.length * 4;
         expect(part(flush, "Base").slots).toHaveLength(0);
         expect(part(flush, "Base").outline).toHaveLength(part(flush, "Lid top").outline.length + notchPoints);
+      }
+    },
+  );
+
+  it.each([1.5, 3, 6].flatMap((thickness) => [4, 6, 8].map((sides) => ({ thickness, sides }))))(
+    "locks sharp corners with fingers that do not bump: $thickness mm, $sides sides",
+    ({ thickness, sides }) => {
+      for (const scan of [trophy(), chicken(), chicken(90)]) {
+        const cut = { ...options, sides, materialThickness: thickness, kerf: 0 };
+        const { innerPolygon } = computeBoxFootprint(scan, cut);
+        const walls = generateBoxParts(innerPolygon, 30, cut).filter((p) => p.name.startsWith("Wall"));
+        const plain = generateBoxParts(innerPolygon, 30, { ...cut, fingerJoints: false }).filter((p) => p.name.startsWith("Wall"));
+        const joints = fingerCorners(innerPolygon);
+
+        for (let y = 0.5; y < 30; y += 1) {
+          const glued = innerPolygon.map((a, i) => {
+            const next = (i + 1) % innerPolygon.length;
+            const b = innerPolygon[next];
+            const length = Math.hypot(b.x - a.x, b.y - a.y);
+            const trims = wallTrims(innerPolygon, thickness);
+            // The wall is drawn from the inside, so its end is on the left.
+            const crossings = walls[i].outline.flatMap((p, k) => {
+              const q = walls[i].outline[(k + 1) % walls[i].outline.length];
+              return p.y > y !== q.y > y ? [p.x] : [];
+            });
+            const reach = (corner: number) => (joints[corner] ? thickness * Math.tan(outwardTurn(innerPolygon, corner) / 2) : 0);
+            const left = joints[next] ? length + reach(next) : length - trims[next];
+            const [start, end] = [left - Math.max(...crossings), left - Math.min(...crossings)];
+            expect(walls[i].width).toBeGreaterThanOrEqual(plain[i].width - 2 * thickness);
+            const t = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+            const at = (along: number, out: number) => ({ x: a.x + t.x * along + t.y * out, y: a.y + t.y * along - t.x * out });
+            return { start: start + 0.01, end: end - 0.01, at };
+          });
+          const boxes = glued.map((w) => [w.at(w.start, 0.01), w.at(w.end, 0.01), w.at(w.end, thickness - 0.01), w.at(w.start, thickness - 0.01)]);
+          glued.forEach((w, i) => {
+            const points = Array.from({ length: 101 }, (_, k) => w.start + ((w.end - w.start) * k) / 100).flatMap((s) => [
+              w.at(s, 0.02),
+              w.at(s, thickness - 0.02),
+            ]);
+            boxes.forEach((box, j) => {
+              if (i !== j) expect(points.filter((p) => pointInPolygon(p, box))).toEqual([]);
+            });
+          });
+        }
       }
     },
   );

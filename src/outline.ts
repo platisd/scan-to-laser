@@ -9,6 +9,9 @@ const MAX_UNEVENNESS = 0.02;
 const MAX_EXTRA_AREA_FOR_SYMMETRY = 1.1;
 export const BASE_LIP_MM = 2.5;
 export const LID_RIM_EXTRA_MM = 4;
+// Fingers would be too short to hold anything on gentler corners, and long and easy to break on sharper ones.
+const MIN_FINGER_TURN_DEG = 60;
+const MAX_FINGER_TURN_DEG = 120;
 
 export interface Point {
   x: number;
@@ -215,6 +218,21 @@ function inwardTurn(poly: Point[], i: number): number {
   const cross = cross2D(prev, curr, next);
   if (cross >= -1e-4) return 0;
   return Math.atan2(-cross, (curr.x - prev.x) * (next.x - curr.x) + (curr.y - prev.y) * (next.y - curr.y));
+}
+
+export function fingerCorners(poly: Point[]): boolean[] {
+  return poly.map((_, i) => {
+    const degrees = (outwardTurn(poly, i) * 180) / Math.PI;
+    return degrees > MIN_FINGER_TURN_DEG - 0.1 && degrees < MAX_FINGER_TURN_DEG + 0.1;
+  });
+}
+
+export function outwardTurn(poly: Point[], i: number): number {
+  const prev = poly[(i - 1 + poly.length) % poly.length];
+  const curr = poly[i];
+  const next = poly[(i + 1) % poly.length];
+  const dot = (curr.x - prev.x) * (next.x - curr.x) + (curr.y - prev.y) * (next.y - curr.y);
+  return Math.atan2(cross2D(prev, curr, next), dot);
 }
 
 interface HardToCut {
@@ -757,11 +775,12 @@ export function roundOutline(walls: Point[], scanOutline: Point[], tolerance: nu
   return ensureCCW(douglasPeuckerClosed(exact, 0.03));
 }
 
-// The points of the flush outline at each corner. An outward corner is cut off, because the walls leave a gap there.
-export function flushCorners(poly: Point[], distance: number): Point[][] {
+// The points of the flush outline at each corner. An outward corner is cut off, because the walls leave a gap there,
+// unless finger joints fill it.
+export function flushCorners(poly: Point[], distance: number, filled: boolean[]): Point[][] {
   const n = poly.length;
   return offsetPolygon(poly, distance).map((mitre, i) => {
-    if (inwardTurn(poly, i) > 0) return [mitre];
+    if (filled[i] || inwardTurn(poly, i) > 0) return [mitre];
     const p = poly[i];
     return [[poly[(i - 1 + n) % n], p], [p, poly[(i + 1) % n]]].map(([a, b]) => ({
       x: p.x + ((b.y - a.y) / dist(a, b)) * distance,
