@@ -12,6 +12,9 @@ export const LID_RIM_EXTRA_MM = 4;
 // Fingers would be too short to hold anything on gentler corners, and long and easy to break on sharper ones.
 const MIN_FINGER_TURN_DEG = 60;
 const MAX_FINGER_TURN_DEG = 120;
+// From test cuts in 3 mm plywood, across the grain that bends worst. Thicker wood needs longer hinges.
+const HINGE_MM_PER_DEGREE_AT_3MM = 0.3;
+const MIN_HINGE_MM_AT_3MM = 6;
 
 export interface Point {
   x: number;
@@ -23,6 +26,7 @@ export interface FootprintOptions {
   allowConcave: boolean;
   xyTolerance: number;
   materialThickness: number;
+  livingHinge: boolean;
 }
 
 export interface Footprint {
@@ -81,6 +85,14 @@ export function computeBoxFootprint(positions: ArrayLike<number>, options: Footp
   if (symmetric && polygonArea(symmetric) <= polygonArea(innerPolygon) * MAX_EXTRA_AREA_FOR_SYMMETRY) {
     innerPolygon = symmetric;
     scanOutline = smoothOutline(withMirrorImage(positions, mirror));
+  }
+
+  if (options.livingHinge) {
+    const cuts = innerPolygon.map((_, i) => {
+      const hinge = hingeAt(innerPolygon, i, materialThickness);
+      return hinge ? hinge.radius * (1 / Math.cos(outwardTurn(innerPolygon, i) / 2) - 1) : 0;
+    });
+    innerPolygon = offsetPolygon(innerPolygon, Math.max(0, Math.max(...cuts) - xyTolerance));
   }
 
   const notes: string[] = [];
@@ -233,6 +245,63 @@ export function outwardTurn(poly: Point[], i: number): number {
   const next = poly[(i + 1) % poly.length];
   const dot = (curr.x - prev.x) * (next.x - curr.x) + (curr.y - prev.y) * (next.y - curr.y);
   return Math.atan2(cross2D(prev, curr, next), dot);
+}
+
+export interface Hinge {
+  // Of the inner face of the bent wall.
+  radius: number;
+  // How far from the corner the bend starts, on both walls.
+  setBack: number;
+  length: number;
+}
+
+function hingeAt(poly: Point[], i: number, materialThickness: number): Hinge | null {
+  const turn = outwardTurn(poly, i);
+  const degrees = (turn * 180) / Math.PI;
+  if (degrees < 0.5 || degrees >= MIN_FINGER_TURN_DEG - 0.1) return null;
+  const length = (Math.max(MIN_HINGE_MM_AT_3MM, degrees * HINGE_MM_PER_DEGREE_AT_3MM) * materialThickness) / 3;
+  const radius = length / turn - materialThickness / 2;
+  return { radius, setBack: radius * Math.tan(turn / 2), length };
+}
+
+export function hingeCorners(poly: Point[], materialThickness: number): (Hinge | null)[] {
+  const n = poly.length;
+  const trims = wallTrims(poly, materialThickness);
+  const hasFlatPart = (wall: number) =>
+    dist(poly[wall], poly[(wall + 1) % n]) - trims[wall] - trims[(wall + 1) % n] >= MIN_WALL_MM;
+  const hinges = poly.map((_, i) => {
+    const hinge = hingeAt(poly, i, materialThickness);
+    if (!hinge) return null;
+    const before = trims[i];
+    trims[i] = hinge.setBack;
+    if (hasFlatPart(i) && hasFlatPart((i - 1 + n) % n)) return hinge;
+    trims[i] = before;
+    return null;
+  });
+  // A closed ring cannot be cut flat, so one corner stays open.
+  if (hinges.every(Boolean)) hinges[0] = null;
+  return hinges;
+}
+
+// Replaces the points at each hinged corner with a curve, at the given distance outside the bent wall's inner face.
+export function roundCorners(corners: Point[][], poly: Point[], hinges: (Hinge | null)[], distance: number): Point[][] {
+  return corners.map((points, i) => {
+    const hinge = hinges[i];
+    if (!hinge) return points;
+    const [prev, p] = [poly[(i - 1 + poly.length) % poly.length], poly[i]];
+    const u = { x: (p.x - prev.x) / dist(prev, p), y: (p.y - prev.y) / dist(prev, p) };
+    const center = {
+      x: p.x - u.x * hinge.setBack - u.y * hinge.radius,
+      y: p.y - u.y * hinge.setBack + u.x * hinge.radius,
+    };
+    const turn = outwardTurn(poly, i);
+    const from = Math.atan2(-u.x, u.y);
+    const steps = Math.ceil(turn / (Math.PI / 60));
+    return Array.from({ length: steps + 1 }, (_, k) => ({
+      x: center.x + Math.cos(from + (turn * k) / steps) * (hinge.radius + distance),
+      y: center.y + Math.sin(from + (turn * k) / steps) * (hinge.radius + distance),
+    }));
+  });
 }
 
 interface HardToCut {

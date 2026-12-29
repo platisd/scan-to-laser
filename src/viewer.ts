@@ -181,7 +181,7 @@ export class ScanViewer {
     });
     this.boxGroup.add(new THREE.Mesh(extrudeGeo, ghostMat));
 
-    const edgesGeo = new THREE.EdgesGeometry(extrudeGeo);
+    const edgesGeo = new THREE.EdgesGeometry(extrudeGeo, 5);
     const edgesMat = new THREE.LineBasicMaterial({
       color: 0x1e6fd9,
       transparent: true,

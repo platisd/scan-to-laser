@@ -2,7 +2,7 @@
 
 import "./style.css";
 import { type Edge, generateBoxParts } from "./boxParts";
-import { computeBoxFootprint, fingerCorners } from "./outline";
+import { computeBoxFootprint, fingerCorners, hingeCorners, roundCorners } from "./outline";
 import { defaultSettings, type Project, projectFromJson, projectToJson, type Settings, type Unit } from "./project";
 import { sheetWithRulers } from "./rulers";
 import { fitsBed, splitParts } from "./split";
@@ -37,7 +37,7 @@ const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-view]");
 
 const AXES = ["x", "y", "z"] as const;
 const NUMBER_FIELDS = ["xyTolerance", "zTolerance", "materialThickness", "kerf", "bedWidth", "bedHeight"] as const;
-const CHECKBOXES = ["allowConcave", "lidRim", "lidFingerHole", "fingerJoints", "splitParts"] as const;
+const CHECKBOXES = ["allowConcave", "lidRim", "lidFingerHole", "fingerJoints", "livingHinge", "splitParts"] as const;
 
 const viewer = new ScanViewer(el("scan-view"));
 let settings = defaultSettings();
@@ -65,7 +65,8 @@ function update(moveCamera = false): void {
 
   const spaceInside = size.z + settings.zTolerance;
   const { innerPolygon, scanOutline, statusNote } = computeBoxFootprint(positions, settings);
-  viewer.showBox(innerPolygon, spaceInside);
+  const hinges = settings.livingHinge ? hingeCorners(innerPolygon, settings.materialThickness) : [];
+  viewer.showBox(roundCorners(innerPolygon.map((p) => [p]), innerPolygon, hinges, 0).flat(), spaceInside);
 
   const parts = generateBoxParts(innerPolygon, spaceInside, settings, scanOutline);
   const bed = { width: settings.bedWidth, height: settings.bedHeight };
@@ -77,7 +78,12 @@ function update(moveCamera = false): void {
   const sizeText = [size.x, size.y, size.z].map((v) => v.toFixed(1)).join(" × ");
   scanInfo.textContent = `${scan.fileName}: ${sizeText} mm, ${scan.triangles.toLocaleString("en")} triangles`;
   const noFingers = settings.fingerJoints && !fingerCorners(innerPolygon).includes(true);
-  fitNote.textContent = [statusNote, noFingers ? "No corner has the right angle for finger joints." : ""].join(" ").trim();
+  const noHinges = settings.livingHinge && !hinges.some(Boolean);
+  fitNote.textContent = [
+    statusNote,
+    noFingers ? "No corner has the right angle for finger joints." : "",
+    noHinges ? "No corner is gentle enough to bend." : "",
+  ].filter(Boolean).join(" ");
   const lid = parts.find((part) => part.name === "Lid top")!;
   const boxHeight = spaceInside + 3 * settings.materialThickness;
   const boxSize = [lid.width, lid.height, boxHeight].map((v) => v.toFixed(0)).join(" × ");
@@ -115,6 +121,7 @@ function showSettings(): void {
     const input = el<HTMLInputElement>(key);
     if (input !== document.activeElement) input.value = String(settings[key]);
   }
+  el("hinge-help").hidden = !settings.livingHinge;
   sidesSlider.value = String(settings.sides);
   sidesValue.textContent = String(settings.sides);
   for (const b of unitButtons) b.setAttribute("aria-pressed", String(b.dataset.unit === settings.unit));

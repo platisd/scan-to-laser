@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { describe, expect, it } from "vitest";
 import { generateBoxParts, type Part } from "../src/boxParts";
-import { computeBoxFootprint, cross2D, fingerCorners, hasReflexVertex, MIN_WALL_MM, outwardTurn, type Point, pointInPolygon, polygonArea, wallTrims } from "../src/outline";
+import { computeBoxFootprint, cross2D, fingerCorners, hasReflexVertex, hingeCorners, MIN_WALL_MM, outwardTurn, type Point, pointInPolygon, polygonArea, roundCorners, wallTrims } from "../src/outline";
 import { defaultSettings, projectFromJson, projectToJson, type Settings } from "../src/project";
 import { rulerSteps, sheetWithRulers } from "../src/rulers";
 import { fitsBed, splitParts } from "../src/split";
@@ -307,6 +307,35 @@ describe("box parts", () => {
             });
           });
         }
+      }
+    },
+  );
+
+  it.each([3, 6].flatMap((thickness) => [6, 8, 16].map((sides) => ({ thickness, sides }))))(
+    "bends gentle corners around the scan, with every tab and cut kept: $thickness mm, $sides sides",
+    ({ thickness, sides }) => {
+      for (const scan of [trophy(), chicken(), chicken(0, 0, 2)]) {
+        const cut = { ...options, edge: "flush" as const, sides, materialThickness: thickness, livingHinge: true };
+        const { innerPolygon } = computeBoxFootprint(scan, cut);
+        const parts = generateBoxParts(innerPolygon, 30, cut);
+        const hinges = hingeCorners(innerPolygon, thickness);
+        const inside = roundCorners(innerPolygon.map((p) => [p]), innerPolygon, hinges, 0).flat();
+        expect(shadowPoints(scan).filter((p) => !pointInPolygon(p, inside))).toHaveLength(0);
+        for (const name of ["Base", "Lid top"]) expect(crossesItself(part(parts, name).outline)).toBe(false);
+
+        const walls = parts.filter((p) => p.name.startsWith("Wall"));
+        expect(walls).toHaveLength(hinges.filter((hinge) => !hinge).length);
+        expect(walls.flatMap((w) => w.labels).filter((l) => l.text !== "↓")).toHaveLength(innerPolygon.length);
+        for (const wall of walls) {
+          for (const [a, b] of wall.cuts) {
+            expect(b.y).toBeGreaterThan(a.y);
+            expect(b.y).toBeLessThanOrEqual(wall.height - thickness + 1e-6);
+          }
+        }
+
+        const pieces = splitParts(parts, { width: 100, height: 100 }, 0);
+        const cuts = (list: Part[]) => list.reduce((sum, p) => sum + p.cuts.length, 0);
+        expect(cuts(pieces)).toBe(cuts(parts));
       }
     },
   );

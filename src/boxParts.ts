@@ -5,11 +5,13 @@ import {
   BASE_LIP_MM,
   fingerCorners,
   flushCorners,
+  hingeCorners,
   LID_RIM_EXTRA_MM,
   offsetPolygon,
   outwardTurn,
   type Point,
   polygonCentroid,
+  roundCorners,
   roundOutline,
   wallTrims,
 } from "./outline";
@@ -17,6 +19,9 @@ import {
 const LID_PLUG_CLEARANCE_MM = 0.35;
 const LID_LABEL_ROOM_MM = 7;
 const FINGER_HEIGHT_MM = 8;
+const HINGE_CUT_SPACING_MM = 1.5;
+const HINGE_BRIDGE_MM = 3;
+const HINGE_CELL_MM = 22;
 
 export type Edge = "round" | "flush";
 
@@ -28,6 +33,7 @@ export interface BoxOptions {
   lidRim: boolean;
   lidFingerHole: boolean;
   fingerJoints: boolean;
+  livingHinge: boolean;
 }
 
 export interface Circle {
@@ -44,6 +50,7 @@ export interface Label extends Point {
 interface Shapes {
   outline: Point[];
   slots?: Point[][];
+  cuts?: Point[][];
   holes?: Circle[];
   guides?: Point[][];
   labels: Label[];
@@ -66,7 +73,7 @@ export function generateBoxParts(
   params: BoxOptions,
   scanOutline: Point[] = innerPoly,
 ): Part[] {
-  const { edge, xyTolerance, materialThickness, kerf, lidRim, lidFingerHole, fingerJoints } = params;
+  const { edge, xyTolerance, materialThickness, kerf, lidRim, lidFingerHole, fingerJoints, livingHinge } = params;
   const isFlush = edge === "flush";
   const n = innerPoly.length;
   const parts: Part[] = [];
@@ -85,7 +92,8 @@ export function generateBoxParts(
     return { a, b, len, tx, ty, nx, ny };
   });
 
-  const trims = wallTrims(innerPoly, materialThickness);
+  const hinges = livingHinge ? hingeCorners(innerPoly, materialThickness) : innerPoly.map(() => null);
+  const trims = wallTrims(innerPoly, materialThickness).map((trim, i) => hinges[i]?.setBack ?? trim);
 
   const fingers = fingerJoints ? fingerCorners(innerPoly) : innerPoly.map(() => false);
 
@@ -119,7 +127,7 @@ export function generateBoxParts(
 
   const outerCorners = (extra: number): Point[][] =>
     isFlush
-      ? flushCorners(innerPoly, materialThickness + extra, fingers)
+      ? roundCorners(flushCorners(innerPoly, materialThickness + extra, fingers), innerPoly, hinges, materialThickness + extra)
       : [roundOutline(innerPoly, scanOutline, xyTolerance, materialThickness + BASE_LIP_MM + extra)];
   const baseCorners = outerCorners(0);
   const slots: Point[][] = [];
@@ -180,64 +188,89 @@ export function generateBoxParts(
     holes.push({ cx: c.x, cy: c.y, r: radius });
   }
 
-  const lidPlugOuter = offsetPolygon(innerPoly, -LID_PLUG_CLEARANCE_MM);
+  const plugCorners = offsetPolygon(innerPoly, -LID_PLUG_CLEARANCE_MM).map((p) => [p]);
+  const lidPlugOuter = roundCorners(plugCorners, innerPoly, hinges, -LID_PLUG_CLEARANCE_MM).flat();
   parts.push(
     buildPart("Lid top", { outline: lidTopOuter, holes, guides: [[...lidPlugOuter, lidPlugOuter[0]]], labels: [lidLabel] }, seenFromBelow),
     buildPart("Lid bottom", { outline: lidPlugOuter, labels: [lidLabel] }, seenFromBelow),
   );
 
-  for (let i = 0; i < n; i++) {
-    const e = edges[i];
-    const trimStart = trims[i];
-    const trimEnd = trims[(i + 1) % n];
-    const xStart = trimStart;
-    const xEnd = e.len - trimEnd;
-    const tabs = edgeTabs[i];
+  // The two walls of a corner take turns reaching past it, up to where their outer faces meet.
+  const end = (corner: number, at: number, outward: number, firstFinger: number): Point[] => {
+    if (!fingers[corner]) return [{ x: at, y: 0 }, { x: at, y: wallHeight }];
+    const turn = outwardTurn(innerPoly, corner);
+    const reach = materialThickness * Math.tan(turn / 2);
+    const setBack = Math.max(0, reach * Math.cos(turn));
+    const count = Math.max(2, Math.round(wallHeight / FINGER_HEIGHT_MM));
+    const isFinger = (k: number) => k % 2 === firstFinger;
+    return Array.from({ length: count }, (_, k) => {
+      const x = at + outward * (isFinger(k) ? reach : -setBack);
+      const edgeY = (j: number) => (j * wallHeight) / count + (isFinger(j - 1) ? kerf / 2 : -kerf / 2);
+      return [
+        { x, y: k === 0 ? 0 : edgeY(k) },
+        { x, y: k === count - 1 ? wallHeight : edgeY(k + 1) },
+      ];
+    }).flat();
+  };
 
-    // The two walls of a corner take turns reaching past it, up to where their outer faces meet.
-    const end = (corner: number, at: number, outward: number, firstFinger: number): Point[] => {
-      if (!fingers[corner]) return [{ x: at, y: 0 }, { x: at, y: wallHeight }];
-      const turn = outwardTurn(innerPoly, corner);
-      const reach = materialThickness * Math.tan(turn / 2);
-      const setBack = Math.max(0, reach * Math.cos(turn));
-      const count = Math.max(2, Math.round(wallHeight / FINGER_HEIGHT_MM));
-      const isFinger = (k: number) => k % 2 === firstFinger;
-      return Array.from({ length: count }, (_, k) => {
-        const x = at + outward * (isFinger(k) ? reach : -setBack);
-        const edgeY = (j: number) => (j * wallHeight) / count + (isFinger(j - 1) ? kerf / 2 : -kerf / 2);
-        return [
-          { x, y: k === 0 ? 0 : edgeY(k) },
-          { x, y: k === count - 1 ? wallHeight : edgeY(k + 1) },
-        ];
-      }).flat();
-    };
+  // Walls that meet in a hinge are cut as one long part.
+  for (let first = 0; first < n; first++) {
+    if (hinges[first]) continue;
+    const walls = [first];
+    while (hinges[(walls[walls.length - 1] + 1) % n]) walls.push((walls[walls.length - 1] + 1) % n);
 
-    const pts: Point[] = end((i + 1) % n, xEnd, 1, 0);
+    let shift = 0;
+    const flats = walls.map((i, k) => {
+      if (k > 0) shift += edges[walls[k - 1]].len - trims[i] + hinges[i]!.length - trims[i];
+      return { i, shift, from: shift + trims[i], to: shift + edges[i].len - trims[(i + 1) % n] };
+    });
+    const xStart = flats[0].from;
+    const xEnd = flats[flats.length - 1].to;
 
-    const sortedTabs = [...tabs].sort((a, b) => b.center - a.center);
-    for (const tab of sortedTabs) {
-      const tRight = Math.min(xEnd - 0.3, tab.center + tab.width / 2 + kerf / 2);
-      const tLeft = Math.max(xStart + 0.3, tab.center - tab.width / 2 - kerf / 2);
-      if (tRight <= tLeft) continue;
-      pts.push({ x: tRight, y: wallHeight });
-      pts.push({ x: tRight, y: wallHeight + materialThickness });
-      pts.push({ x: tLeft, y: wallHeight + materialThickness });
-      pts.push({ x: tLeft, y: wallHeight });
+    const pts: Point[] = end((walls[walls.length - 1] + 1) % n, xEnd, 1, 0);
+    for (const flat of [...flats].reverse()) {
+      for (const tab of [...edgeTabs[flat.i]].sort((a, b) => b.center - a.center)) {
+        const tRight = Math.min(flat.to - 0.3, flat.shift + tab.center + tab.width / 2 + kerf / 2);
+        const tLeft = Math.max(flat.from + 0.3, flat.shift + tab.center - tab.width / 2 - kerf / 2);
+        if (tRight <= tLeft) continue;
+        pts.push({ x: tRight, y: wallHeight });
+        pts.push({ x: tRight, y: wallHeight + materialThickness });
+        pts.push({ x: tLeft, y: wallHeight + materialThickness });
+        pts.push({ x: tLeft, y: wallHeight });
+      }
     }
+    pts.push(...end(first, xStart, -1, 1).reverse());
 
-    pts.push(...end(i, xStart, -1, 1).reverse());
-
-    const wallCenter = (xStart + xEnd) / 2;
+    const cuts = flats.slice(1).flatMap((flat, k) => hingeCuts(flats[k].to, flat.from, wallHeight));
     const labelY = Math.max(4.5, wallHeight - 6.5);
-    const labels: Label[] = [
-      { text: String(i + 1), x: wallCenter, y: labelY, size: 3.8 },
-      { text: "↓", x: wallCenter, y: Math.min(wallHeight - 1.8, labelY + 4.4), size: 3.0 }
-    ];
+    const labels: Label[] = flats.flatMap(({ i, from, to }) => [
+      { text: String(i + 1), x: (from + to) / 2, y: labelY, size: 3.8 },
+      { text: "↓", x: (from + to) / 2, y: Math.min(wallHeight - 1.8, labelY + 4.4), size: 3.0 },
+    ]);
 
-    parts.push(buildPart(`Wall ${i + 1}`, { outline: pts, labels }, seenFromInside));
+    const name = walls.length > 1 ? "Walls" : "Wall";
+    parts.push(buildPart(`${name} ${walls.map((i) => i + 1).join("+")}`, { outline: pts, cuts, labels }, seenFromInside));
   }
 
   return parts;
+}
+
+// Rows of short cuts, shifted in every other column, so the wood between them can twist.
+function hingeCuts(from: number, to: number, height: number): Point[][] {
+  const columns = Math.round((to - from) / HINGE_CUT_SPACING_MM) + 1;
+  const cells = Math.max(1, Math.round(height / HINGE_CELL_MM));
+  const cell = height / cells;
+  const half = HINGE_BRIDGE_MM / 2;
+  return Array.from({ length: columns }, (_, column) => {
+    const x = from + ((to - from) * column) / (columns - 1);
+    const shifted = column % 2 === 0;
+    return Array.from({ length: cells + (shifted ? 1 : 0) }, (_, k) => {
+      const top = shifted ? (k - 0.5) * cell : k * cell;
+      const y0 = top <= 0 ? (shifted ? 0 : HINGE_BRIDGE_MM) : top + half;
+      const y1 = top + cell >= height ? (shifted ? height : height - HINGE_BRIDGE_MM) : top + cell - half;
+      return [{ x, y: y0 }, { x, y: y1 }];
+    });
+  }).flat();
 }
 
 function buildPart(name: string, shapes: Shapes, view: (p: Point) => Point): Part {
@@ -255,6 +288,7 @@ function buildPart(name: string, shapes: Shapes, view: (p: Point) => Point): Par
     height: Math.max(...seen.map((p) => p.y)) - minY,
     outline: shapes.outline.map(place),
     slots: (shapes.slots ?? []).map((slot) => slot.map(place)),
+    cuts: (shapes.cuts ?? []).map((cut) => cut.map(place)),
     holes: (shapes.holes ?? []).map((c) => {
       const center = place({ x: c.cx, y: c.cy });
       return { cx: center.x, cy: center.y, r: c.r };

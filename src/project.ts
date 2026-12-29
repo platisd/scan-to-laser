@@ -23,6 +23,7 @@ export interface Settings {
   lidRim: boolean;
   lidFingerHole: boolean;
   fingerJoints: boolean;
+  livingHinge: boolean;
   bedWidth: number;
   bedHeight: number;
   splitParts: boolean;
@@ -48,6 +49,7 @@ export function defaultSettings(): Settings {
     lidRim: false,
     lidFingerHole: false,
     fingerJoints: true,
+    livingHinge: false,
     bedWidth: 120,
     bedHeight: 120,
     splitParts: false,
