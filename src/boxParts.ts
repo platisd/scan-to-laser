@@ -2,17 +2,14 @@
 // Every part is drawn as you see it when its engraved side faces you.
 
 import {
-  BASE_LIP_MM,
   fingerCorners,
   flushCorners,
   hingeCorners,
-  LID_RIM_EXTRA_MM,
   offsetPolygon,
   outwardTurn,
   type Point,
   polygonCentroid,
   roundCorners,
-  roundOutline,
   wallTrims,
 } from "./outline";
 
@@ -23,14 +20,9 @@ const HINGE_CUT_SPACING_MM = 1.5;
 const HINGE_BRIDGE_MM = 3;
 const HINGE_CELL_MM = 22;
 
-export type Edge = "round" | "flush";
-
 export interface BoxOptions {
-  edge: Edge;
-  xyTolerance: number;
   materialThickness: number;
   kerf: number;
-  lidRim: boolean;
   lidFingerHole: boolean;
   fingerJoints: boolean;
   livingHinge: boolean;
@@ -49,7 +41,6 @@ export interface Label extends Point {
 
 interface Shapes {
   outline: Point[];
-  slots?: Point[][];
   cuts?: Point[][];
   holes?: Circle[];
   guides?: Point[][];
@@ -71,10 +62,8 @@ export function generateBoxParts(
   innerPoly: Point[],
   spaceInside: number,
   params: BoxOptions,
-  scanOutline: Point[] = innerPoly,
 ): Part[] {
-  const { edge, xyTolerance, materialThickness, kerf, lidRim, lidFingerHole, fingerJoints, livingHinge } = params;
-  const isFlush = edge === "flush";
+  const { materialThickness, kerf, lidFingerHole, fingerJoints, livingHinge } = params;
   const n = innerPoly.length;
   const parts: Part[] = [];
   // The lower lid part sits inside the walls, so it needs its own room above the object.
@@ -125,32 +114,27 @@ export function generateBoxParts(
     return tabs;
   });
 
-  const outerCorners = (extra: number): Point[][] =>
-    isFlush
-      ? roundCorners(flushCorners(innerPoly, materialThickness + extra, fingers), innerPoly, hinges, materialThickness + extra)
-      : [roundOutline(innerPoly, scanOutline, xyTolerance, materialThickness + BASE_LIP_MM + extra)];
-  const baseCorners = outerCorners(0);
-  const slots: Point[][] = [];
+  const outerCorners = (): Point[][] =>
+    roundCorners(flushCorners(innerPoly, materialThickness, fingers), innerPoly, hinges, materialThickness);
+  const baseCorners = outerCorners();
   const baseLabels: Label[] = [];
 
   for (let i = 0; i < n; i++) {
     const e = edges[i];
     const tabs = edgeTabs[i];
-    const slotDepth = Math.max(0.5, materialThickness - kerf);
 
     for (const tab of tabs) {
       const slotW = Math.max(1, tab.width - kerf);
       const s0 = tab.center - slotW / 2;
       const s1 = tab.center + slotW / 2;
       const d0 = kerf / 2;
-      const d1 = isFlush ? materialThickness : d0 + slotDepth;
+      const d1 = materialThickness;
 
       const p1 = { x: e.a.x + e.tx * s0 + e.nx * d0, y: e.a.y + e.ty * s0 + e.ny * d0 };
       const p2 = { x: e.a.x + e.tx * s1 + e.nx * d0, y: e.a.y + e.ty * s1 + e.ny * d0 };
       const p3 = { x: e.a.x + e.tx * s1 + e.nx * d1, y: e.a.y + e.ty * s1 + e.ny * d1 };
       const p4 = { x: e.a.x + e.tx * s0 + e.nx * d1, y: e.a.y + e.ty * s0 + e.ny * d1 };
-      if (isFlush) baseCorners[i].push(p4, p1, p2, p3);
-      else slots.push([p1, p2, p3, p4]);
+      baseCorners[i].push(p4, p1, p2, p3);
     }
 
     const midX = (e.a.x + e.b.x) / 2;
@@ -164,7 +148,7 @@ export function generateBoxParts(
     });
   }
 
-  parts.push(buildPart("Base", { outline: baseCorners.flat(), slots, labels: baseLabels }, seenFromAbove));
+  parts.push(buildPart("Base", { outline: baseCorners.flat(), labels: baseLabels }, seenFromAbove));
 
   const firstEdge = edges[0];
   const lidLabel: Label = {
@@ -174,7 +158,7 @@ export function generateBoxParts(
     size: 3.6,
   };
 
-  const lidTopOuter = outerCorners(lidRim ? LID_RIM_EXTRA_MM : 0).flat();
+  const lidTopOuter = outerCorners().flat();
   const holes: Circle[] = [];
 
   if (lidFingerHole) {
@@ -287,7 +271,6 @@ function buildPart(name: string, shapes: Shapes, view: (p: Point) => Point): Par
     width: Math.max(...seen.map((p) => p.x)) - minX,
     height: Math.max(...seen.map((p) => p.y)) - minY,
     outline: shapes.outline.map(place),
-    slots: (shapes.slots ?? []).map((slot) => slot.map(place)),
     cuts: (shapes.cuts ?? []).map((cut) => cut.map(place)),
     holes: (shapes.holes ?? []).map((c) => {
       const center = place({ x: c.cx, y: c.cy });

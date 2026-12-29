@@ -16,13 +16,6 @@ test("opens the sample, changes the box, and downloads and reloads it", async ({
   await page.click('button[data-sides="4"]');
   await expect(page.locator("#status")).toContainText("4 walls");
 
-  await expect(page.locator('button[data-edge="flush"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#lidRim")).not.toBeChecked();
-  await page.click('button[data-edge="round"]');
-  await expect(page.locator("#lidRim")).toBeChecked();
-  await page.click('button[data-edge="flush"]');
-  await expect(page.locator("#lidRim")).not.toBeChecked();
-
   await page.click('button[data-view="parts"]');
   await expect(page.locator("#parts-preview svg")).toBeVisible();
 
@@ -41,7 +34,6 @@ test("opens the sample, changes the box, and downloads and reloads it", async ({
   await page.click("#save-project-button");
   const project = await projectDownload;
 
-  await page.click('button[data-edge="round"]');
   await page.click('button[data-sides="8"]');
   await expect(page.locator("#sides-value")).toHaveText("8");
   await page.setInputFiles("#project-input", {
@@ -50,5 +42,4 @@ test("opens the sample, changes the box, and downloads and reloads it", async ({
     buffer: await readFile(await project.path()),
   });
   await expect(page.locator("#status")).toContainText("4 walls");
-  await expect(page.locator('button[data-edge="flush"]')).toHaveAttribute("aria-pressed", "true");
 });

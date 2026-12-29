@@ -3,12 +3,8 @@
 const MIN_INWARD_ANGLE_DEG = 80;
 export const MIN_WALL_MM = 8;
 const SMOOTHING_RADII_MM = [3, 6];
-const ROUND_EDGE_SMOOTHING_MM = 20;
-const ROUND_EDGE_BLEND_MM = 4;
 const MAX_UNEVENNESS = 0.02;
 const MAX_EXTRA_AREA_FOR_SYMMETRY = 1.1;
-export const BASE_LIP_MM = 2.5;
-export const LID_RIM_EXTRA_MM = 4;
 // Fingers would be too short to hold anything on gentler corners, and long and easy to break on sharper ones.
 const MIN_FINGER_TURN_DEG = 60;
 const MAX_FINGER_TURN_DEG = 120;
@@ -31,7 +27,6 @@ export interface FootprintOptions {
 
 export interface Footprint {
   innerPolygon: Point[];
-  scanOutline: Point[];
   statusNote: string;
 }
 
@@ -40,11 +35,8 @@ export function computeBoxFootprint(positions: ArrayLike<number>, options: Footp
   const hull = computeConvexHull(uniquePoints(positions));
   const addTolerance = (poly: Point[]) => offsetPolygon(ensureCCW(poly), xyTolerance);
 
-  const smoothOutline = (scan: ArrayLike<number>) =>
-    traceShadow(scan, uniquePoints(scan), hull, ROUND_EDGE_SMOOTHING_MM) ?? hull;
-
   if (sides <= 4) {
-    return { innerPolygon: addTolerance(minAreaBoundingRect(hull)), scanOutline: smoothOutline(positions), statusNote: "" };
+    return { innerPolygon: addTolerance(minAreaBoundingRect(hull)), statusNote: "" };
   }
 
   const smallestBox = (outline: Point[], mirror?: Mirror): Point[] | null => {
@@ -78,13 +70,11 @@ export function computeBoxFootprint(positions: ArrayLike<number>, options: Footp
       .sort((a, b) => polygonArea(a) - polygonArea(b))[0];
   };
 
-  let scanOutline = smoothOutline(positions);
   let innerPolygon = smallestBoxAround(positions) ?? addTolerance(minAreaBoundingRect(hull));
   const mirror = findMirror(traceShadow(positions, uniquePoints(positions), hull, SMOOTHING_RADII_MM[0]) ?? hull);
   const symmetric = mirror && smallestBoxAround(withMirrorImage(positions, mirror), mirror);
   if (symmetric && polygonArea(symmetric) <= polygonArea(innerPolygon) * MAX_EXTRA_AREA_FOR_SYMMETRY) {
     innerPolygon = symmetric;
-    scanOutline = smoothOutline(withMirrorImage(positions, mirror));
   }
 
   if (options.livingHinge) {
@@ -106,7 +96,7 @@ export function computeBoxFootprint(positions: ArrayLike<number>, options: Footp
   if (innerPolygon.length < sides) {
     notes.push(`${innerPolygon.length} walls are enough. More walls would be too small or not fit better.`);
   }
-  return { innerPolygon, scanOutline, statusNote: notes.join(" ") };
+  return { innerPolygon, statusNote: notes.join(" ") };
 }
 
 interface Mirror {
@@ -325,7 +315,7 @@ function canBeBuilt(poly: Point[], materialThickness: number): boolean {
   if (corners.includes(true) || walls.includes(true)) return false;
 
   // The lid is wider than the box, so a narrow dent can close up in the lid.
-  const lid = offsetPolygon(poly, materialThickness + BASE_LIP_MM + LID_RIM_EXTRA_MM);
+  const lid = offsetPolygon(poly, materialThickness);
   const n = poly.length;
   return lid.every((a, i) => {
     const b = lid[(i + 1) % n];
@@ -805,43 +795,6 @@ export function offsetPolygon(poly: Point[], distance: number): Point[] {
     }
   }
   return out;
-}
-
-// Goes around the walls at the given distance, and follows the curves of the scan where it can.
-export function roundOutline(walls: Point[], scanOutline: Point[], tolerance: number, distance: number): Point[] {
-  const signedDistance = (p: Point, poly: Point[]) => distancePointToPolygon(p, poly) * (pointInPolygon(p, poly) ? -1 : 1);
-  const outside = (p: Point) => {
-    const toWalls = signedDistance(p, walls);
-    const toScan = signedDistance(p, scanOutline) - tolerance;
-    const blend = Math.max(0, 1 - Math.abs(toWalls - toScan) / ROUND_EDGE_BLEND_MM);
-    return Math.min(toWalls, toScan) - (blend * blend * ROUND_EDGE_BLEND_MM) / 4 - distance;
-  };
-
-  const all = [...walls, ...scanOutline];
-  const pad = distance + tolerance + ROUND_EDGE_BLEND_MM;
-  const minX = Math.min(...all.map((p) => p.x)) - pad;
-  const minY = Math.min(...all.map((p) => p.y)) - pad;
-  const width = Math.max(...all.map((p) => p.x)) + pad - minX;
-  const height = Math.max(...all.map((p) => p.y)) + pad - minY;
-  const scale = Math.min(1, 200 / Math.max(width, height));
-  const gw = Math.ceil(width * scale);
-  const gh = Math.ceil(height * scale);
-  const mask = Uint8Array.from({ length: gw * gh }, (_, i) =>
-    Number(outside({ x: minX + ((i % gw) + 0.5) / scale, y: minY + (Math.floor(i / gw) + 0.5) / scale }) <= 0),
-  );
-
-  // The grid is coarse, so move each point onto the exact line.
-  const step = 0.01;
-  const moveToLine = (p: Point): Point => {
-    const value = outside(p);
-    const dx = (outside({ x: p.x + step, y: p.y }) - value) / step;
-    const dy = (outside({ x: p.x, y: p.y + step }) - value) / step;
-    const slope = dx * dx + dy * dy || 1;
-    return { x: p.x - (value * dx) / slope, y: p.y - (value * dy) / slope };
-  };
-  const contour = traceOuterContour(mask, gw, gh, minX, minY, scale)!;
-  const exact = contour.map((p) => moveToLine(moveToLine(moveToLine(p))));
-  return ensureCCW(douglasPeuckerClosed(exact, 0.03));
 }
 
 // The points of the flush outline at each corner. An outward corner is cut off, because the walls leave a gap there,

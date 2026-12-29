@@ -12,7 +12,7 @@ import { buildSheet, squarestLayout } from "../src/svg";
 
 const file = readFileSync(resolve(__dirname, "../public/chicken.stl"));
 const stl = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
-const options: Settings = { ...defaultSettings(), edge: "round", lidRim: true };
+const options: Settings = defaultSettings();
 const bed = { width: options.bedWidth, height: options.bedHeight };
 
 function chicken(xDegrees = 0, yDegrees = 0, scale = 1): ArrayLike<number> {
@@ -219,36 +219,23 @@ describe("box parts", () => {
           const xs = wall.outline.filter((p) => Math.abs(p.y - wall.height) < 0.001).map((p) => p.x);
           return xs.flatMap((x, k) => (k % 2 ? [Math.abs(x - xs[k - 1])] : []));
         });
-        const slots = parts[0].slots;
-        expect(tabWidths).toHaveLength(slots.length);
-        slots.forEach(([a, b], k) => {
-          expect(tabWidths[k]).toBeCloseTo(Math.hypot(b.x - a.x, b.y - a.y) + 2 * cut.kerf);
-          for (const p of slots[k]) expect(pointInPolygon(p, parts[0].outline)).toBe(true);
-        });
+        const base = parts[0].outline;
+        const edges = base.map((a, k) => Math.hypot(base[(k + 1) % base.length].x - a.x, base[(k + 1) % base.length].y - a.y));
+        for (const width of tabWidths) expect(edges.some((edge) => Math.abs(edge + 2 * cut.kerf - width) < 0.001)).toBe(true);
       }
     },
   );
 
   it.each([1.5, 3, 6].flatMap((thickness) => [4, 8, 16].map((sides) => ({ thickness, sides }))))(
-    "covers the walls with a round edge, and ends at the walls with a flush edge: $thickness mm, $sides sides",
+    "ends the base and lid at the walls: $thickness mm, $sides sides",
     ({ thickness, sides }) => {
       for (const scan of [trophy(), trophy(2, 13), chicken(), chicken(90), chicken(0, 0, 2)]) {
-        const cut = { ...options, sides, materialThickness: thickness, lidRim: false, fingerJoints: false };
-        const { innerPolygon, scanOutline } = computeBoxFootprint(scan, cut);
-        const [round, flush] = (["round", "flush"] as const).map((edge) =>
-          generateBoxParts(innerPolygon, 20, { ...cut, edge }, scanOutline),
-        );
-        for (const parts of [round, flush]) {
-          for (const name of ["Base", "Lid top"]) expect(crossesItself(part(parts, name).outline)).toBe(false);
-        }
+        const cut = { ...options, sides, materialThickness: thickness, fingerJoints: false };
+        const { innerPolygon } = computeBoxFootprint(scan, cut);
+        const parts = generateBoxParts(innerPolygon, 20, cut);
+        for (const name of ["Base", "Lid top"]) expect(crossesItself(part(parts, name).outline)).toBe(false);
 
-        const mark = part(round, "Lid top").guides[0][0];
-        const flushMark = part(flush, "Lid top").guides[0][0];
-        const flushLid = part(flush, "Lid top").outline.map((p) => ({ x: p.x - flushMark.x, y: p.y - flushMark.y }));
-        const roundLid = part(round, "Lid top").outline.map((p) => ({ x: p.x - mark.x, y: p.y - mark.y }));
-        for (const p of flushLid) expect(pointInPolygon(p, roundLid)).toBe(true);
-
-        const guide = part(flush, "Lid top").guides[0];
+        const guide = part(parts, "Lid top").guides[0];
         const distanceToGuide = (p: Point) =>
           Math.min(
             ...guide.slice(1).map((b, i) => {
@@ -258,11 +245,7 @@ describe("box parts", () => {
               return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
             }),
           );
-        for (const p of part(flush, "Lid top").outline) expect(distanceToGuide(p)).toBeLessThan(thickness + 1);
-
-        const notchPoints = part(round, "Base").slots.length * 4;
-        expect(part(flush, "Base").slots).toHaveLength(0);
-        expect(part(flush, "Base").outline).toHaveLength(part(flush, "Lid top").outline.length + notchPoints);
+        for (const p of part(parts, "Lid top").outline) expect(distanceToGuide(p)).toBeLessThan(thickness + 1);
       }
     },
   );
@@ -315,7 +298,7 @@ describe("box parts", () => {
     "bends gentle corners around the scan, with every tab and cut kept: $thickness mm, $sides sides",
     ({ thickness, sides }) => {
       for (const scan of [trophy(), chicken(), chicken(0, 0, 2)]) {
-        const cut = { ...options, edge: "flush" as const, sides, materialThickness: thickness, livingHinge: true };
+        const cut = { ...options, sides, materialThickness: thickness, livingHinge: true };
         const { innerPolygon } = computeBoxFootprint(scan, cut);
         const parts = generateBoxParts(innerPolygon, 30, cut);
         const hinges = hingeCorners(innerPolygon, thickness);
@@ -370,7 +353,7 @@ describe("box parts", () => {
 
 describe("split parts", () => {
   const area = (parts: Part[]) => parts.reduce((sum, p) => sum + Math.abs(polygonArea(p.outline)), 0);
-  const count = (parts: Part[], key: "slots" | "holes") => parts.reduce((sum, p) => sum + p[key].length, 0);
+  const countHoles = (parts: Part[]) => parts.reduce((sum, p) => sum + p.holes.length, 0);
   const lengthOfGuides = (parts: Part[]) =>
     parts
       .flatMap((p) => p.guides)
@@ -378,22 +361,17 @@ describe("split parts", () => {
 
   const cases = [2, 3, 4].flatMap((scale) =>
     [4, 8, 16].flatMap((sides) =>
-      [
-        { ...bed, edge: "round" as const },
-        { ...bed, edge: "flush" as const },
-        { width: 100, height: 160, edge: "round" as const },
-      ].map((size) => ({ scale, sides, ...size })),
+      [bed, { width: 100, height: 160 }].map((size) => ({ scale, sides, ...size })),
     ),
   );
 
   it.each(cases)(
-    "fits every piece on the bed and loses nothing: $scale×, $sides sides, $edge, $width × $height",
-    ({ scale, sides, edge, width, height }) => {
+    "fits every piece on the bed and loses nothing: $scale×, $sides sides, $width × $height",
+    ({ scale, sides, width, height }) => {
       for (const scan of [chicken(), chicken(90), trophy(2, 13)]) {
-        const cut = { ...options, kerf: 0, lidFingerHole: true, sides, edge };
-        const { innerPolygon, scanOutline } = computeBoxFootprint(scan, cut);
-        const [walls, curves] = [innerPolygon, scanOutline].map((poly) => poly.map((p) => ({ x: p.x * scale, y: p.y * scale })));
-        const parts = generateBoxParts(walls, 40 * scale, cut, curves);
+        const cut = { ...options, kerf: 0, lidFingerHole: true, sides };
+        const walls = computeBoxFootprint(scan, cut).innerPolygon.map((p) => ({ x: p.x * scale, y: p.y * scale }));
+        const parts = generateBoxParts(walls, 40 * scale, cut);
         const pieces = splitParts(parts, { width, height }, 0);
         expect(pieces.length).toBeGreaterThanOrEqual(parts.length);
         expect(pieces.filter((p) => !fitsBed(p, { width, height })).map((p) => p.name)).toEqual([]);
@@ -401,11 +379,10 @@ describe("split parts", () => {
           const whole = parts.filter((p) => p.name === name);
           const split = pieces.filter((p) => p.name === name);
           expect(area(split)).toBeCloseTo(area(whole), 3);
-          expect(count(split, "slots")).toBe(count(whole, "slots"));
-          expect(count(split, "holes")).toBe(count(whole, "holes"));
+          expect(countHoles(split)).toBe(countHoles(whole));
           expect(lengthOfGuides(split)).toBeCloseTo(lengthOfGuides(whole), 3);
           for (const piece of split) {
-            for (const p of [...piece.slots.flat(), ...piece.labels]) expect(pointInPolygon(p, piece.outline)).toBe(true);
+            for (const p of piece.labels) expect(pointInPolygon(p, piece.outline)).toBe(true);
           }
         }
 
@@ -419,7 +396,7 @@ describe("split parts", () => {
     },
   );
 
-  it.each([60, 70, 75, 80])("gives every joint of the sample a puzzle shape: %i mm bed", (size) => {
+  it.each([50, 55, 60, 70])("gives every joint of the sample a puzzle shape: %i mm bed", (size) => {
     const parts = generateBoxParts(computeBoxFootprint(chicken(), options).innerPolygon, 34, options);
     const pieces = splitParts(parts, { width: size, height: size }, options.kerf);
     const corners = (list: Part[]) => list.reduce((sum, p) => sum + p.outline.length, 0);

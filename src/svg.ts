@@ -104,7 +104,6 @@ export function buildSheet(parts: Part[]): Sheet {
       engravePaths.push(...labelPaths(label, ox + label.x, oy + label.y).map((d) => `    <path d="${d}" />`));
     }
     engravePaths.push(...part.guides.map((guide) => `    <path d="${line(guide)}" />`));
-    innerCutPaths.push(...part.slots.map(polygonPath));
     innerCutPaths.push(...part.cuts.map((cut) => `    <path d="${line(cut)}" />`));
     for (const c of part.holes) {
       innerCutPaths.push(

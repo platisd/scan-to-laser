@@ -115,7 +115,7 @@ function findSeam(piece: Piece, bedLength: number, kerf: number, avoid: number[]
   const start = bounds(piece.outline).x0;
   const longestWithKey = bedLength - KEY_DEPTH_MM - kerf;
   const longestLast = bedLength - kerf;
-  const blocked = [...piece.keys, ...piece.holes.map(holeArea), ...piece.slots.map(bounds), ...piece.cuts.map(bounds)];
+  const blocked = [...piece.keys, ...piece.holes.map(holeArea), ...piece.cuts.map(bounds)];
 
   const corners = piece.outline.filter((_, i) => isCorner(piece.outline, i));
 
@@ -156,7 +156,7 @@ function findSeam(piece: Piece, bedLength: number, kerf: number, avoid: number[]
   return lastResort;
 }
 
-// A round outline has many points. Only its sharp turns, and the points where it turns back, are a problem for a seam.
+// A curved outline has many points. Only its sharp turns, and the points where it turns back, are a problem for a seam.
 function isCorner(outline: Point[], i: number): boolean {
   const [prev, p, next] = [-1, 0, 1].map((k) => outline[(i + k + outline.length) % outline.length]);
   const [a, b] = [{ x: p.x - prev.x, y: p.y - prev.y }, { x: next.x - p.x, y: next.y - p.y }];
@@ -254,7 +254,6 @@ function takeSide(piece: Piece, seam: number, side: number, kerf: number, keysPe
       ...piece,
       ...sizeOf(outline),
       outline,
-      slots: piece.slots.filter((slot) => isHere(middle(slot[0], slot[2]))),
       cuts: piece.cuts.filter((cut) => isHere(middle(cut[0], cut[1]))),
       holes: piece.holes.filter((c) => isHere({ x: c.cx, y: c.cy })),
       guides: guides.filter((guide) => isHere(middle(guide[0], guide[1]))),
@@ -348,7 +347,7 @@ function isFree(piece: Piece, area: Rect): boolean {
   const center = { x: (area.x0 + area.x1) / 2, y: (area.y0 + area.y1) / 2 };
   return (
     pointInPolygon(center, piece.outline) &&
-    [piece.outline, ...piece.slots].every((polygon) => !crosses(edgesOf(polygon), area)) &&
+    !crosses(edgesOf(piece.outline), area) &&
     [...piece.guides, ...piece.cuts].every((line) => !crosses(edgesOf(line).slice(0, -1), area)) &&
     solidAreas(piece).every((r) => r.x1 < area.x0 || r.x0 > area.x1 || r.y1 < area.y0 || r.y0 > area.y1)
   );
@@ -438,7 +437,6 @@ function movePoints(part: Part, move: (p: Point) => Point): Part {
     name: part.name,
     ...sizeOf(outline),
     outline,
-    slots: part.slots.map((slot) => slot.map(move)),
     cuts: part.cuts.map((cut) => cut.map(move)),
     holes: part.holes.map((c) => {
       const center = move({ x: c.cx, y: c.cy });
