@@ -69,7 +69,7 @@ With a "flush" edge, the slots are open at the edge of the base, so you can see 
 - A laser cutter (e.g. [Creality Falcon T1C]). The page warns you if a part is too big for the bed, and can split it.
 - Thin wood or acrylic
 
-[Creality Raptor Pro Max]: https://store.creality.com/eu/products/creality-raptor-pro-max-3d-scanner
+[Creality Raptor Pro Max]: https://store.creality.com/products/creality-raptor-pro-max-3d-scanner?utm_source=ND&utm_medium=PR
 [Creality Falcon T1C]: https://www.crealityfalcon.com/products/creality-falcon-t1c-5-5w-ir-15w-diode-compact-dual-laser?utm_source=eco&utm_medium=pr&utm_campaign=sylvia
 
 ## Development
