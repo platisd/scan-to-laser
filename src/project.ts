@@ -41,7 +41,7 @@ export function defaultSettings(): Settings {
     zTolerance: 2,
     materialThickness: 3,
     kerf: 0.15,
-    lidFingerHole: false,
+    lidFingerHole: true,
     fingerJoints: true,
     livingHinge: false,
     bedWidth: 120,
