@@ -308,7 +308,13 @@ describe("box parts", () => {
 
         const walls = parts.filter((p) => p.name.startsWith("Wall"));
         expect(walls).toHaveLength(hinges.filter((hinge) => !hinge).length);
-        expect(walls.flatMap((w) => w.labels).filter((l) => l.text !== "↓")).toHaveLength(innerPolygon.length);
+        const trims = wallTrims(innerPolygon, thickness).map((trim, i) => hinges[i]?.setBack ?? trim);
+        const straight = innerPolygon.filter((a, i) => {
+          const next = (i + 1) % innerPolygon.length;
+          const flat = Math.hypot(innerPolygon[next].x - a.x, innerPolygon[next].y - a.y) - trims[i] - trims[next];
+          return !(hinges[i] && hinges[next] && flat < MIN_WALL_MM);
+        });
+        expect(walls.flatMap((w) => w.labels).filter((l) => l.text !== "↓")).toHaveLength(straight.length);
         for (const wall of walls) {
           for (const [a, b] of wall.cuts) {
             expect(b.y).toBeGreaterThan(a.y);

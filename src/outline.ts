@@ -257,19 +257,21 @@ function hingeAt(poly: Point[], i: number, materialThickness: number): Hinge | n
 export function hingeCorners(poly: Point[], materialThickness: number): (Hinge | null)[] {
   const n = poly.length;
   const trims = wallTrims(poly, materialThickness);
-  const hasFlatPart = (wall: number) =>
-    dist(poly[wall], poly[(wall + 1) % n]) - trims[wall] - trims[(wall + 1) % n] >= MIN_WALL_MM;
-  const hinges = poly.map((_, i) => {
-    const hinge = hingeAt(poly, i, materialThickness);
-    if (!hinge) return null;
-    const before = trims[i];
-    trims[i] = hinge.setBack;
-    if (hasFlatPart(i) && hasFlatPart((i - 1 + n) % n)) return hinge;
-    trims[i] = before;
-    return null;
-  });
+  const hinges = poly.map((_, i) => hingeAt(poly, i, materialThickness));
   // A closed ring cannot be cut flat, so one corner stays open.
   if (hinges.every(Boolean)) hinges[0] = null;
+
+  // A wall between two bends is held by them, so it needs no flat part of its own.
+  const fits = (wall: number) => {
+    const [start, end] = [wall, (wall + 1) % n];
+    const flat = dist(poly[start], poly[end]) - (hinges[start]?.setBack ?? trims[start]) - (hinges[end]?.setBack ?? trims[end]);
+    return flat >= (hinges[start] && hinges[end] ? 0 : MIN_WALL_MM);
+  };
+  // Dropping one bend can leave the wall next to it too short, so look again until nothing changes.
+  let tooClose: number;
+  while ((tooClose = hinges.findIndex((hinge, i) => hinge && !(fits(i) && fits((i - 1 + n) % n)))) >= 0) {
+    hinges[tooClose] = null;
+  }
   return hinges;
 }
 

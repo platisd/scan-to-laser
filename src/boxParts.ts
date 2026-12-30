@@ -5,6 +5,7 @@ import {
   fingerCorners,
   flushCorners,
   hingeCorners,
+  MIN_WALL_MM,
   offsetPolygon,
   outwardTurn,
   type Point,
@@ -91,6 +92,9 @@ export function generateBoxParts(
   const edgeTabs = edges.map((e, i) => {
     const trimStart = trims[i];
     const trimEnd = trims[(i + 1) % n];
+    // A tab cannot go on a wall that is almost all curve.
+    if (hinges[i] && hinges[(i + 1) % n] && e.len - trimStart - trimEnd < MIN_WALL_MM) return [];
+
     const usableStart = Math.max(trimStart, materialThickness + 1.5);
     const usableEnd = Math.min(e.len - trimEnd, e.len - (materialThickness + 1.5));
     const usableLen = usableEnd - usableStart;
@@ -116,6 +120,10 @@ export function generateBoxParts(
     return tabs;
   });
 
+  // A side that is almost all curve is not a wall to glue, so it gets no number.
+  const numbered = edges.map((_, i) => i).filter((i) => edgeTabs[i].length > 0);
+  const wallNumber = (i: number) => String(numbered.indexOf(i) + 1);
+
   const outerCorners = (distance = materialThickness): Point[][] =>
     roundCorners(flushCorners(innerPoly, distance, fingers), innerPoly, hinges, distance);
   const baseCorners = outerCorners();
@@ -139,11 +147,13 @@ export function generateBoxParts(
       baseCorners[i].push(p4, p1, p2, p3);
     }
 
+    if (tabs.length === 0) continue;
+
     const midX = (e.a.x + e.b.x) / 2;
     const midY = (e.a.y + e.b.y) / 2;
     const inset = 4.2;
     baseLabels.push({
-      text: String(i + 1),
+      text: wallNumber(i),
       x: midX - e.nx * inset,
       y: midY - e.ny * inset,
       size: 3.6
@@ -152,7 +162,7 @@ export function generateBoxParts(
 
   parts.push(buildPart("Base", { outline: baseCorners.flat(), labels: baseLabels }, seenFromAbove));
 
-  const firstEdge = edges[0];
+  const firstEdge = edges[numbered[0]];
   const lidLabel: Label = {
     text: "L",
     x: (firstEdge.a.x + firstEdge.b.x) / 2 - firstEdge.nx * 4.5,
@@ -231,15 +241,16 @@ export function generateBoxParts(
     }
     pts.push(...end(first, xStart, -1, 1).reverse());
 
-    const cuts = flats.slice(1).flatMap((flat, k) => hingeCuts(flats[k].to, flat.from, wallHeight));
+    const straight = flats.filter(({ i }) => edgeTabs[i].length > 0);
+    const cuts = straight.slice(1).flatMap((flat, k) => hingeCuts(straight[k].to, flat.from, wallHeight));
     const labelY = Math.max(4.5, wallHeight - 6.5);
-    const labels: Label[] = flats.flatMap(({ i, from, to }) => [
-      { text: String(i + 1), x: (from + to) / 2, y: labelY, size: 3.8 },
+    const labels: Label[] = straight.flatMap(({ i, from, to }) => [
+      { text: wallNumber(i), x: (from + to) / 2, y: labelY, size: 3.8 },
       { text: "↓", x: (from + to) / 2, y: Math.min(wallHeight - 1.8, labelY + 4.4), size: 3.0 },
     ]);
 
     const name = walls.length > 1 ? "Walls" : "Wall";
-    parts.push(buildPart(`${name} ${walls.map((i) => i + 1).join("+")}`, { outline: pts, cuts, labels }, seenFromInside));
+    parts.push(buildPart(`${name} ${straight.map(({ i }) => wallNumber(i)).join("+")}`, { outline: pts, cuts, labels }, seenFromInside));
   }
 
   return parts;
