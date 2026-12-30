@@ -17,6 +17,7 @@ import {
 const LID_PLUG_CLEARANCE_MM = 0.35;
 const LID_LABEL_ROOM_MM = 7;
 const FINGER_HEIGHT_MM = 8;
+const MIN_ARROW_WALL_MM = 10.5;
 const HINGE_CUT_SPACING_MM = 1.5;
 const HINGE_BRIDGE_MM = 3;
 const HINGE_CELL_MM = 22;
@@ -246,7 +247,9 @@ export function generateBoxParts(
     const labelY = Math.max(4.5, wallHeight - 6.5);
     const labels: Label[] = straight.flatMap(({ i, from, to }) => [
       { text: wallNumber(i), x: (from + to) / 2, y: labelY, size: 3.8 },
-      { text: "↓", x: (from + to) / 2, y: Math.min(wallHeight - 1.8, labelY + 4.4), size: 3.0 },
+      ...(wallHeight < MIN_ARROW_WALL_MM
+        ? []
+        : [{ text: "↓", x: (from + to) / 2, y: Math.min(wallHeight - 1.8, labelY + 4.4), size: 3.0 }]),
     ]);
 
     const name = walls.length > 1 ? "Walls" : "Wall";
