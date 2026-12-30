@@ -47,7 +47,12 @@ function showError(error: unknown): void {
   message.textContent = error instanceof Error ? error.message : String(error);
 }
 
-function openScan(stl: ArrayBuffer, fileName: string, newSettings: Settings = settings): void {
+function settingsForNewScan(): Settings {
+  const { rot, sides, allowConcave, xyTolerance, zTolerance } = defaultSettings();
+  return { ...settings, rot, sides, allowConcave, xyTolerance, zTolerance };
+}
+
+function openScan(stl: ArrayBuffer, fileName: string, newSettings = settingsForNewScan()): void {
   const triangles = viewer.load(stl);
   scan = { fileName, stl, triangles };
   settings = newSettings;
@@ -158,7 +163,7 @@ async function openSample(): Promise<void> {
   try {
     const response = await fetch("chicken.stl");
     if (!response.ok) throw new Error("Could not load the sample.");
-    openScan(await response.arrayBuffer(), "chicken.stl", { ...settings, unit: "mm", rot: { x: 0, y: 0, z: 0 } });
+    openScan(await response.arrayBuffer(), "chicken.stl", { ...settingsForNewScan(), unit: "mm" });
   } catch (error) {
     showError(error);
   }
@@ -207,6 +212,11 @@ for (const axis of AXES) {
 }
 el("reset-rotation-button").addEventListener("click", () => {
   settings.rot = { x: 0, y: 0, z: 0 };
+  update(true);
+});
+
+el("reset-settings-button").addEventListener("click", () => {
+  settings = { ...defaultSettings(), unit: settings.unit };
   update(true);
 });
 

@@ -42,4 +42,12 @@ test("opens the sample, changes the box, and downloads and reloads it", async ({
     buffer: await readFile(await project.path()),
   });
   await expect(page.locator("#status")).toContainText("4 walls");
+
+  await page.fill("#xyTolerance", "5");
+  await page.fill("#materialThickness", "4");
+  await page.click("#sample-button");
+  await expect(page.locator("#xyTolerance")).toHaveValue("2");
+  await expect(page.locator("#materialThickness")).toHaveValue("4");
+  await page.click("#reset-settings-button");
+  await expect(page.locator("#materialThickness")).toHaveValue("3");
 });
