@@ -443,7 +443,7 @@ describe("files", () => {
     expect(sheet.svg).toContain(`width="${sheet.width}mm" height="${sheet.height}mm"`);
     expect(sheet.svg).toContain(`viewBox="0 0 ${sheet.width} ${sheet.height}"`);
     expect(sheet.svg).not.toContain("NaN");
-    expect(sheet.svg).toMatch(/engrave-labels"[^>]*#000000[^]*inner-cuts"[^>]*#0000FF[^]*outer-cuts"[^>]*#FF0000/);
+    expect(sheet.svg).toMatch(/engrave-labels"[^>]*#000000[^]*inner-cuts"[^>]*#0000FF[^]*outer-cuts"[^>]*#FF0000[^]*gluing-rim"[^>]*#00FF00/);
   });
 
   it("shows rulers in the unit of the scan, and keeps them out of the download", () => {

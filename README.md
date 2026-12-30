@@ -12,13 +12,14 @@ Your scan never leaves your computer. There is no "backend" server.
 
 ![The scan-to-laser page with a scanned chicken](docs/screenshot.png)
 
-The SVG is at real size in millimetres, with three layers, in the order to run them:
+The SVG is at real size in millimetres, with these layers, in the order to run them:
 
 | Layer         | Colour | What it is                           |
 | ------------- | ------ | ------------------------------------ |
 | **Engrave**   | black  | Numbers and lines that help you glue |
 | **Cut inner** | blue   | Finger hole, cuts that let wood bend |
-| **Cut outer** | red    | The outline of every part (cut last) |
+| **Cut outer** | red    | The outline of every part            |
+| **Cut rim**   | green  | The gluing rim, if on (cut last)     |
 
 ## Why?
 
@@ -35,6 +36,7 @@ If you already have a 3D scan, the measuring is done. `scan-to-laser` uses it to
 6. **Finger joints on sharp corners** is on by default. Walls lock into each other where the box turns by `60°` to `120°`.
 7. **Bend gentle corners** is off by default. It is for plywood: walls that turn by less than `60°` are cut as one long wall that bends.
    Cut the test piece from the page first.
+   The **gluing rim** is optional. It adds a thin ring around the lid, to hold the walls while the glue dries.
 8. Look at **Laser parts**, then click **Download SVG**.
    If a part is too big for your laser, set the size of your laser bed there and turn on **Split parts that are too big**.
 
@@ -50,6 +52,7 @@ Scans can have up to 300,000 triangles. If yours has more, simplify it in your s
 If some parts were split, glue those pieces first. Join the edges with the same letter, with all letters facing up.
 
 1. Glue each wall into the slot with the same number. The numbers face the inside of the box. Bend long walls slowly, with the numbers inside. Glue walls with finger joints together first, then into the base.
+   If you cut the gluing rim, slide it over the walls, near the top, with the side that faced the laser down. Do not glue it. Lift it off when the glue is dry.
 2. Glue the smaller lid part onto the outline on the bigger one. Both **L** marks face you, on the same side.
 3. Turn the lid over and close the box, with the **L** inside, next to wall 1. Do not glue the lid to the box.
 

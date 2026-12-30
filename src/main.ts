@@ -36,7 +36,7 @@ const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-view]");
 
 const AXES = ["x", "y", "z"] as const;
 const NUMBER_FIELDS = ["xyTolerance", "zTolerance", "materialThickness", "kerf", "bedWidth", "bedHeight"] as const;
-const CHECKBOXES = ["allowConcave", "lidFingerHole", "fingerJoints", "livingHinge", "splitParts"] as const;
+const CHECKBOXES = ["allowConcave", "lidFingerHole", "fingerJoints", "livingHinge", "gluingRim", "splitParts"] as const;
 
 const viewer = new ScanViewer(el("scan-view"));
 let settings = defaultSettings();
@@ -83,9 +83,9 @@ function update(moveCamera = false): void {
     noFingers ? "No corner has the right angle for finger joints." : "",
     noHinges ? "No corner is gentle enough to bend." : "",
   ].filter(Boolean).join(" ");
-  const lid = parts.find((part) => part.name === "Lid top")!;
+  const base = parts.find((part) => part.name === "Base")!;
   const boxHeight = spaceInside + 3 * settings.materialThickness;
-  const boxSize = [lid.width, lid.height, boxHeight].map((v) => v.toFixed(0)).join(" × ");
+  const boxSize = [base.width, base.height, boxHeight].map((v) => v.toFixed(0)).join(" × ");
   status.textContent = `${innerPolygon.length} walls. The finished box is ${boxSize} mm.`;
 
   const bedText = `${bed.width} × ${bed.height} mm`;

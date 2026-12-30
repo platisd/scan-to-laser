@@ -425,6 +425,10 @@ button.small {
   --layer: #0000ff;
 }
 
+.legend .rim {
+  --layer: #00ff00;
+}
+
 .legend .outer {
   --layer: #ff0000;
 }

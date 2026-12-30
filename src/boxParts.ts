@@ -19,6 +19,7 @@ const FINGER_HEIGHT_MM = 8;
 const HINGE_CUT_SPACING_MM = 1.5;
 const HINGE_BRIDGE_MM = 3;
 const HINGE_CELL_MM = 22;
+const RIM_WIDTH_MM = 4;
 
 export interface BoxOptions {
   materialThickness: number;
@@ -26,6 +27,7 @@ export interface BoxOptions {
   lidFingerHole: boolean;
   fingerJoints: boolean;
   livingHinge: boolean;
+  gluingRim: boolean;
 }
 
 export interface Circle {
@@ -63,7 +65,7 @@ export function generateBoxParts(
   spaceInside: number,
   params: BoxOptions,
 ): Part[] {
-  const { materialThickness, kerf, lidFingerHole, fingerJoints, livingHinge } = params;
+  const { materialThickness, kerf, lidFingerHole, fingerJoints, livingHinge, gluingRim } = params;
   const n = innerPoly.length;
   const parts: Part[] = [];
   // The lower lid part sits inside the walls, so it needs its own room above the object.
@@ -114,8 +116,8 @@ export function generateBoxParts(
     return tabs;
   });
 
-  const outerCorners = (): Point[][] =>
-    roundCorners(flushCorners(innerPoly, materialThickness, fingers), innerPoly, hinges, materialThickness);
+  const outerCorners = (distance = materialThickness): Point[][] =>
+    roundCorners(flushCorners(innerPoly, distance, fingers), innerPoly, hinges, distance);
   const baseCorners = outerCorners();
   const baseLabels: Label[] = [];
 
@@ -174,8 +176,12 @@ export function generateBoxParts(
 
   const plugCorners = offsetPolygon(innerPoly, -LID_PLUG_CLEARANCE_MM).map((p) => [p]);
   const lidPlugOuter = roundCorners(plugCorners, innerPoly, hinges, -LID_PLUG_CLEARANCE_MM).flat();
+  // The rim is what is left around the lid, so both share one cut.
+  const rim = gluingRim
+    ? { outline: outerCorners(materialThickness + RIM_WIDTH_MM).flat(), cuts: [[...lidTopOuter, lidTopOuter[0]]] }
+    : { outline: lidTopOuter };
   parts.push(
-    buildPart("Lid top", { outline: lidTopOuter, holes, guides: [[...lidPlugOuter, lidPlugOuter[0]]], labels: [lidLabel] }, seenFromBelow),
+    buildPart("Lid top", { ...rim, holes, guides: [[...lidPlugOuter, lidPlugOuter[0]]], labels: [lidLabel] }, seenFromBelow),
     buildPart("Lid bottom", { outline: lidPlugOuter, labels: [lidLabel] }, seenFromBelow),
   );
 
